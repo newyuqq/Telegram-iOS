@@ -1,3 +1,4 @@
+import YuGramKit
 import Foundation
 import UIKit
 import Display
@@ -611,6 +612,7 @@ final class ProfileScreenComponent: Component {
             return self.core.headerView
         }
         private let buttonsView: ProfileActionButtonsView
+        private var yuGramValues: [String: String] = [:]
         private let infoCardView: ProfileInfoCardView
         /// The cards after the info card (slice 4a): the actions, a bot's sections, the comments under them.
         private let sectionStackView = ProfileSectionStackView()
@@ -1069,6 +1071,10 @@ final class ProfileScreenComponent: Component {
                 self?.openRowMenu(id, extracted: extracted, gesture: gesture)
             }
             self.infoCardView.onIcon = { [weak self] id in
+                if let value = self?.yuGramValues[id] {
+                    YuGram.copyID(value)
+                    return
+                }
                 guard let self, let action = self.infoInteractions[id]?.iconAction else {
                     return
                 }
@@ -1360,7 +1366,18 @@ final class ProfileScreenComponent: Component {
                 // as layers whose colours animate on the look switch (`ProfileInfoRowView.tinted`).
                 let infoRows = ProfileScreenComponent.infoRows(content.infoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
                 var infoInteractions = Dictionary(infoRows.map { ($0.row.id, $0.interaction) }, uniquingKeysWith: { first, _ in first })
-                let infoRowHeights = self.infoCardView.measure(rows: infoRows.map(\.row), width: cardWidth, context: component.context, theme: theme, colors: cardColors, transition: transition)
+                var infoCardRows: [ProfileInfoCardView.Row] = []
+                self.yuGramValues.removeAll()
+                if case let .user(user) = component.data?.peer {
+                    let names = user.usernames.filter { $0.isActive && !$0.flags.contains(.isEditable) }.map { $0.username }
+                    for row in YuGram.rows(id: user.id.id._internalGetInt64Value(), collectibleNames: names, isSelf: user.id == component.context.account.peerId) {
+                        self.yuGramValues[row.key] = row.value
+                        let value = NSAttributedString(string: row.value, attributes: ProfileInfoCardView.valueAttributes(color: ProfileInfoCardView.textSentinels.accentAction))
+                        infoCardRows.append(ProfileInfoCardView.Row(id: row.key, label: row.title, value: value, icon: row.icon.map { .image($0) }, hasTap: true, accessibilityLabel: row.title + ", " + row.value))
+                    }
+                }
+                infoCardRows.append(contentsOf: infoRows.map(\.row))
+                let infoRowHeights = self.infoCardView.measure(rows: infoCardRows, width: cardWidth, context: component.context, theme: theme, colors: cardColors, transition: transition)
                 let encryptionKeyImage = component.data?.encryptionKeyFingerprint.flatMap { secretChatKeyImage($0, size: CGSize(width: 24.0, height: 24.0)) }
                 // The cards after the info card, as the stack draws them; their rows keep the info card's and the actions'
                 // interactions.
@@ -4033,6 +4050,10 @@ final class ProfileScreenComponent: Component {
         }
 
         private func infoRowTapped(_ id: String, view: UIView) {
+            if let value = self.yuGramValues[id] {
+                YuGram.copyID(value)
+                return
+            }
             guard let controller = self.controller, let interaction = self.infoInteractions[id] else {
                 return
             }

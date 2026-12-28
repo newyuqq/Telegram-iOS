@@ -179,6 +179,7 @@ enum PeerInfoSettingsSection {
     case passwordSetup
     case dataAndStorage
     case appearance
+    case yuGram
     case language
     case stickers
     case premium

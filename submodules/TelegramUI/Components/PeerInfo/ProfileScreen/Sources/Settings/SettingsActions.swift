@@ -1,3 +1,4 @@
+import YuGramKit
 import Foundation
 import UIKit
 import Display
@@ -39,6 +40,7 @@ enum SettingsDestination {
     case passwordSetup
     case dataAndStorage
     case appearance
+    case yuGram
     case language
     case premium
     case premiumGift
@@ -208,6 +210,8 @@ extension SettingsScreen {
             self.trimPush(context.sharedContext.makeSetupTwoFactorAuthController(context: context))
         case .dataAndStorage:
             self.trimPush(dataAndStorageController(context: context))
+        case .yuGram:
+            YuGram.showSettings(account: self.context.account.peerId.id._internalGetInt64Value())
         case .appearance:
             self.trimPush(themeSettingsController(context: context))
         case .language:

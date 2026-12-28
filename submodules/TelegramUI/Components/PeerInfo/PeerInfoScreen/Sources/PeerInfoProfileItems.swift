@@ -1,3 +1,4 @@
+import YuGramKit
 import Foundation
 import UIKit
 import Display
@@ -180,6 +181,16 @@ func infoItems(
             ))
         }
         
+        let collectibles = user.usernames.filter { $0.isActive && !$0.flags.contains(.isEditable) }.map { $0.username }
+        for row in YuGram.rows(id: user.id.id._internalGetInt64Value(), collectibleNames: collectibles, isSelf: user.id == context.account.peerId) {
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(
+                id: row.key, label: row.title, text: row.value, textColor: .accent,
+                textBehavior: .multiLine(maxLines: 8, enabledEntities: []),
+                icon: row.icon.map { .yuGram($0) },
+                action: { _, _ in YuGram.copyID(row.value) },
+                requestLayout: { interaction.requestLayout($0) }
+            ))
+        }
         if let phone = user.phone {
             let formattedPhone = formatPhoneNumber(context: context, number: phone)
             let label: String

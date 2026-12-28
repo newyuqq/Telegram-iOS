@@ -1,3 +1,4 @@
+import YuGramKit
 import Foundation
 import UIKit
 import Display
@@ -154,6 +155,8 @@ extension PeerInfoScreenNode {
             push(controller)
         case .dataAndStorage:
             push(dataAndStorageController(context: self.context))
+        case .yuGram:
+            YuGram.showSettings(account: self.context.account.peerId.id._internalGetInt64Value())
         case .appearance:
             push(themeSettingsController(context: self.context))
         case .language:

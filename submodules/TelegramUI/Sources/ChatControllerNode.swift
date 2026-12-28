@@ -1,3 +1,4 @@
+import YuGramKit
 import Foundation
 import CoreList
 import UIKit
@@ -1347,6 +1348,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     override func didLoad() {
         super.didLoad()
         
+        YuGram.installSnow(in: self.historyNodeContainer.view)
         let recognizer = WindowPanRecognizer(target: nil, action: nil)
         recognizer.cancelsTouchesInView = false
         recognizer.delaysTouchesBegan = false

@@ -33,6 +33,7 @@ enum PeerInfoScreenLabeledValueLeftIcon {
 enum PeerInfoScreenLabeledValueIcon {
     case qrCode
     case premiumGift
+    case yuGram(UIImage)
 }
 
 private struct TextLinkItemSource: Equatable {
@@ -593,15 +594,23 @@ private final class PeerInfoScreenLabeledValueItemNode: PeerInfoScreenItemNode {
         if let icon = item.icon {
             let iconImage: UIImage?
             switch icon {
+            case let .yuGram(image):
+                iconImage = image
             case .qrCode:
                 iconImage = UIImage(bundleImageName: "Settings/QrIcon")
             case .premiumGift:
                 iconImage = UIImage(bundleImageName: "Premium/Gift")
             }
-            self.iconNode.image = generateTintedImage(image: iconImage, color: presentationData.theme.list.itemAccentColor)
+            if case .yuGram = icon {
+                self.iconNode.image = iconImage
+            } else {
+                self.iconNode.image = generateTintedImage(image: iconImage, color: presentationData.theme.list.itemAccentColor)
+            }
             self.iconNode.isHidden = false
             self.iconButtonNode.isHidden = false
             switch icon {
+            case .yuGram:
+                self.iconButtonNode.isHidden = true
             case .qrCode:
                 self.iconButtonNode.accessibilityLabel = presentationData.strings.InviteLink_QRCode_Share
             case .premiumGift:
