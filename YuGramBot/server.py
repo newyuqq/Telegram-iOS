@@ -28,6 +28,7 @@ class Moderation:
         self.owner = int(owner)
         self.lock = threading.Lock()
         self.last_poll = None
+        self.bot_username = None
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.executescript("""
             PRAGMA journal_mode = WAL;
@@ -91,6 +92,7 @@ class Moderation:
             user = self.scalar("SELECT user FROM links WHERE device=?", device)
             return 200, {
                 "device": device, "banned": banned, "user_id": user, "pair_code": code,
+                "bot_username": self.bot_username,
                 "music": banned and bool(self.scalar("SELECT 1 FROM music WHERE id=1")),
                 "badge": self.scalar("SELECT badge FROM badges WHERE user=?", user),
             }

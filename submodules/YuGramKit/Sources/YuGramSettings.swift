@@ -147,7 +147,7 @@ final class YuGramSettings: UITableViewController {
                 content.secondaryText = "Обновить статус"
             } else {
                 content.text = "Привязать через бота"
-                content.secondaryText = "Получить одноразовый код"
+                content.secondaryText = DeviceModeration.shared.status?.bot_username.map { "@" + $0 } ?? "Получить одноразовый код"
             }
             cell.accessoryType = .disclosureIndicator
         }
@@ -209,11 +209,14 @@ final class YuGramSettings: UITableViewController {
             if DeviceModeration.shared.status?.user_id != nil {
                 DeviceModeration.shared.refresh()
             } else {
-                DeviceModeration.shared.pair { [weak self] code in
+                DeviceModeration.shared.pair { [weak self] status in
                     guard let self else { return }
-                    guard let code else { self.alert("Не удалось получить код. Попробуйте ещё раз."); return }
+                    guard let code = status?.pair_code, let username = status?.bot_username else {
+                        self.alert("Бот пока недоступен. Попробуйте ещё раз.")
+                        return
+                    }
                     let command = "/pair " + code
-                    let dialog = UIAlertController(title: command, message: "Отправьте эту команду боту YuGram в личном чате в течение 5 минут. Не передавайте код другим людям.", preferredStyle: .alert)
+                    let dialog = UIAlertController(title: command, message: "Отправьте эту команду @\(username) в личном чате в течение 5 минут. Не передавайте код другим людям.", preferredStyle: .alert)
                     dialog.addAction(UIAlertAction(title: "Скопировать команду", style: .default) { _ in
                         UIPasteboard.general.setItems([["public.utf8-plain-text": command]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
                     })

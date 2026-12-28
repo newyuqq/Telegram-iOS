@@ -74,6 +74,11 @@ def poll(telegram, app):
     delay = 1
     while True:
         try:
+            if not app.bot_username:
+                username = telegram.call("getMe").get("username", "")
+                if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
+                    raise RuntimeError("Invalid bot username")
+                app.bot_username = username
             updates = telegram.call(
                 "getUpdates", offset=offset, allowed_updates='["message"]',
                 timeout=25 if app.last_poll else 0,

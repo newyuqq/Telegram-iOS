@@ -50,6 +50,14 @@ class Tests(unittest.TestCase):
         self.app.last_poll = time.monotonic()
         self.assertTrue(self.app.api("GET", "/health", "")[1]["bot"])
 
+    def test_pairing_identifies_bot_without_exposing_credentials(self):
+        self.app.bot_username = "ExampleYuGramBot"
+        for path in ("status", "pair"):
+            status = self.api(path)
+            self.assertEqual(status["bot_username"], "ExampleYuGramBot")
+            self.assertNotIn("token", status)
+            self.assertNotIn(AUTH[7:], json.dumps(status))
+
     def test_expiring_single_use_code(self):
         code = self.api("pair")["pair_code"]
         self.assertIsNone(self.api()["pair_code"])

@@ -54,6 +54,7 @@ final class DeviceModeration: NSObject {
         let music: Bool
         let user_id: Int64?
         let pair_code: String?
+        let bot_username: String?
     }
 
     private struct Directory: Decodable {
@@ -116,10 +117,10 @@ final class DeviceModeration: NSObject {
         }.resume()
     }
 
-    func pair(_ completion: @escaping (String?) -> Void) {
+    func pair(_ completion: @escaping (Status?) -> Void) {
         self.request("pair", method: "POST") { data in
             let value = data.flatMap { try? JSONDecoder().decode(Status.self, from: $0) }
-            completion(value?.pair_code)
+            completion(value)
         }
     }
 
