@@ -326,7 +326,7 @@ typedef enum {
 {
 #if TARGET_OS_MACCATALYST
     // Catalyst: OpenGL ES / GLKit do not exist on Mac Catalyst. Instead of the animated GL intro, show the static
-    // fallback: the background and monogram textures of the animation as plain image views, laid out exactly where the
+    // fallback: the background and airplane textures of the animation as plain image views, laid out exactly where the
     // GLKView would be, so the rest of the intro (pages, page control, start button, snapshots) works unchanged.
     if (!_isOpenGLLoaded)
     {

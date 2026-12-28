@@ -14,34 +14,30 @@
       <stop stop-color="#9651ff"/>
       <stop offset="1" stop-color="#4e00fd" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="fold" x1="255" y1="227" x2="533" y2="566" gradientUnits="userSpaceOnUse">
+    <linearGradient id="crease" x1="372" y1="508" x2="522" y2="704" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#60d9ff"/>
+      <stop offset=".6" stop-color="#95e7ff"/>
+      <stop offset="1" stop-color="#e1f7ff"/>
+    </linearGradient>
+    <linearGradient id="underside" x1="437" y1="771" x2="520" y2="637" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8bccff"/>
+      <stop offset="1" stop-color="#4786e9"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="403" y1="315" x2="741" y2="781" gradientUnits="userSpaceOnUse">
       <stop stop-color="#ffffff"/>
-      <stop offset=".38" stop-color="#c0f8ff"/>
-      <stop offset=".78" stop-color="#54dafe"/>
-      <stop offset="1" stop-color="#276edc"/>
+      <stop offset=".57" stop-color="#fafcff"/>
+      <stop offset="1" stop-color="#cfedff"/>
     </linearGradient>
-    <linearGradient id="tail" x1="644" y1="232" x2="519" y2="833" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ffffff"/>
-      <stop offset=".53" stop-color="#ebfbff"/>
-      <stop offset=".93" stop-color="#70efff"/>
-      <stop offset="1" stop-color="#4bcdff"/>
-    </linearGradient>
-    <linearGradient id="reflection" x1="0" y1="0" x2=".5" y2="1">
-      <stop stop-color="#ffffff" stop-opacity=".96"/>
-      <stop offset=".85" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-    <path id="arm" d="M194 286C179 254 195 228 231 228H298C359 228 394 248 418 293L547 533 456 681Z"/>
-    <path id="ribbon" d="M373 783C402 698 429 614 444 550Q449 527 464 505L649 270Q686 224 762 224H802C836 224 850 254 828 283L616 551Q601 569 594 595L562 702C542 770 486 809 405 823Q361 830 373 783Z"/>
   </defs>
   <g id="background">
     <rect width="1024" height="1024" fill="url(#base)"/>
     <rect width="1024" height="1024" fill="url(#north)"/>
     <rect width="1024" height="1024" fill="url(#east)"/>
   </g>
-  <g id="monogram" stroke-linejoin="round">
-    <use href="#arm" fill="url(#fold)"/>
-    <path d="M199 295C178 258 193 228 231 228H298C359 228 394 248 418 293L488 423C430 337 389 289 298 289H246Q216 289 199 295Z" fill="url(#reflection)" opacity=".64"/>
-    <use href="#ribbon" fill="url(#tail)"/>
-    <path d="M416 821C481 778 511 708 531 630Q552 552 603 492L833 248Q841 266 828 283L616 551Q601 569 594 595L562 702Q535 794 416 821Z" fill="#0fd8ff" opacity=".17"/>
+  <g id="airplane">
+    <path fill="url(#underside)" d="M413 740L456 572L574 652L457 754C441 768 418 764 413 740Z"/>
+    <path fill="url(#crease)" d="M339 551L712 305L734 351L491 607L461 732C456 767 422 771 413 740Z"/>
+    <path fill="url(#paper)" d="M178 462L789 202C839 181 866 211 855 260L743 760C734 802 702 813 668 789L471 648C454 636 452 610 467 595L704 344C714 333 703 322 690 330L366 549C350 560 333 562 313 555L178 508C149 498 150 474 178 462Z"/>
+    <path fill="#ffffff" opacity=".54" d="M685 797L807 313C818 269 809 230 789 202C839 181 866 211 855 260L743 760C736 792 714 806 685 797Z"/>
   </g>
 </svg>

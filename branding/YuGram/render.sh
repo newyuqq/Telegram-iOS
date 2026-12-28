@@ -11,12 +11,12 @@ images=$app/Icons.xcassets/YuGramIcon.imageset
 mkdir -p "$images" "$layers"
 
 # The two layers move independently in Icon Composer. Keep the outer edges square.
-for part in background monogram; do
+for part in background airplane; do
   inkscape "$source_icon" --export-id="$part" --export-id-only --export-area-page --export-filename="$temp/$part.png"
 done
 magick "$temp/background.png" -strip "PNG24:$layers/Background.png"
-magick "$temp/monogram.png" -strip "PNG32:$layers/Monogram.png"
-magick "$temp/background.png" "$temp/monogram.png" -composite -strip "PNG24:$temp/BlueIcon.png"
+magick "$temp/airplane.png" -strip "PNG32:$layers/Airplane.png"
+magick "$temp/background.png" "$temp/airplane.png" -composite -strip "PNG24:$temp/BlueIcon.png"
 
 # Use the same artwork with a transparent mask when shown inside the app.
 magick -size 1024x1024 xc:none -fill white -draw 'roundrectangle 0,0 1023,1023 224,224' "$temp/mask.png"
@@ -28,7 +28,7 @@ done
 # Intro draws the background and moving glyph as two separate GL textures.
 magick "$temp/background.png" "$temp/mask.png" -compose CopyOpacity -composite \
   -resize 296 -strip "PNG32:$app/Resources/intro/telegram_sphere@2x.png"
-magick "$temp/monogram.png" -resize 296 -strip "PNG32:$app/Resources/intro/telegram_plane1@2x.png"
+magick "$temp/airplane.png" -resize 296 -strip "PNG32:$app/Resources/intro/telegram_plane1@2x.png"
 
 # Keep all existing alternate-icon IDs and pixel sizes (including iPad and notification icons).
 while read -r variant top middle bottom north east; do
@@ -59,6 +59,6 @@ done
 
 # QR Studio uses the same transparent glyph for static exports and a Lottie loop in motion.
 sed 's/width="1024" height="1024"/width="96" height="96"/' "$source_icon" > "$temp/qr.svg"
-SOURCE_DATE_EPOCH=0 inkscape "$temp/qr.svg" --export-id=monogram --export-id-only --export-area-page \
+SOURCE_DATE_EPOCH=0 inkscape "$temp/qr.svg" --export-id=airplane --export-id-only --export-area-page \
   --export-filename=submodules/TelegramUI/Images.xcassets/Share/QrPlaneIcon.imageset/ic_qrlogo.pdf
 node branding/YuGram/qr.mjs

@@ -11,8 +11,8 @@ const transform = {
     p: fixed([0, 0]), a: fixed([0, 0]), s: fixed([100, 100]), r: fixed(0), o: fixed(100)
 };
 
-// Cubic Bézier handles relative to each vertex of the two ribbon paths in YuGram.svg.
-function ribbon(v, i, o, color) {
+// Cubic Bézier handles relative to each vertex of the folded paper paths in YuGram.svg.
+function facet(v, i, o, color) {
     return { ty: "gr", it: [
         { ty: "sh", ks: fixed({ c: true, v, i, o }) },
         fill(color),
@@ -20,24 +20,30 @@ function ribbon(v, i, o, color) {
     ] };
 }
 const z = [0, 0];
-const arm = ribbon(
-    [[194, 286], [231, 228], [298, 228], [418, 293], [547, 533], [456, 681]],
-    [z, [-36, 0], z, [-24, -45], z, z],
-    [[-15, -32], z, [61, 0], z, z, z],
-    [0.51, 0.92, 1, 1]
+const underside = facet(
+    [[413, 740], [456, 572], [574, 652], [457, 754]],
+    [[5, 24], z, z, z],
+    [z, z, z, [-16, 14]],
+    [0.36, 0.59, 0.92, 1]
 );
-const stem = ribbon(
-    [[373, 783], [444, 550], [464, 505], [649, 270], [762, 224], [802, 224], [828, 283],
-     [616, 551], [594, 595], [562, 702], [405, 823]],
-    [[-8, 27], [-15, 64], [-10, 15], z, [-51, 0], z, [22, -29], z, [5, -17], z, [81, -14]],
-    [[29, -85], [3, -15], z, [25, -31], z, [34, 0], z, [-10, 12], z, [-20, 68], [-29, 5]],
+const crease = facet(
+    [[339, 551], [712, 305], [734, 351], [491, 607], [461, 732], [413, 740]],
+    [z, z, z, z, z, [9, 31]],
+    [z, z, z, z, [-5, 35], z],
+    [0.52, 0.89, 1, 1]
+);
+const paper = facet(
+    [[178, 462], [789, 202], [855, 260], [743, 760], [668, 789], [471, 648],
+     [467, 595], [704, 344], [690, 330], [366, 549], [313, 555], [178, 508]],
+    [[-28, 12], z, [11, -49], z, [34, 24], z, [-15, 15], z, [13, -8], z, [20, 7], z],
+    [z, [50, -21], z, [-9, 42], z, [-17, -12], z, [10, -11], z, [-16, 11], z, [-29, -10]],
     [1, 1, 1, 1]
 );
 const base = { ddd: 0, ty: 4, sr: 1, ip: 0, op: 54, st: 0, bm: 0 };
-const monogram = {
-    ...base, ind: 1, nm: "YuGram", shapes: [stem, arm],
+const airplane = {
+    ...base, ind: 1, nm: "YuGram", shapes: [paper, crease, underside],
     ks: { ...transform, a: fixed([512, 512, 0]), p: loop([256, 260, 0], [256, 251, 0]),
-          s: fixed([41, 41, 100]), r: loop([-2], [2]) }
+          s: fixed([38, 38, 100]), r: loop([-2], [2]) }
 };
 const background = {
     ...base, ind: 2, nm: "YuGram background", ks: { ...transform, p: fixed([256, 256, 0]) },
@@ -51,6 +57,6 @@ const background = {
 for (const plain of [true, false]) {
     const name = plain ? "PlaneLogoPlain" : "PlaneLogo";
     const animation = { v: "5.5.2", fr: 60, ip: 0, op: 54, w: 512, h: 512, ddd: 0, assets: [],
-        layers: plain ? [monogram] : [monogram, background] };
+        layers: plain ? [airplane] : [airplane, background] };
     writeFileSync("Telegram/Telegram-iOS/Resources/" + name + ".tgs", gzipSync(JSON.stringify(animation)));
 }
