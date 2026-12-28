@@ -19,7 +19,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: recursive
           persist-credentials: false
 
       - name: Select the pinned Xcode
@@ -28,6 +27,19 @@ jobs:
           sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
           xcodebuild -version
           df -h .
+
+      - name: Type-check YuGram against the iOS SDK
+        run: |
+          xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios15.0 \
+            submodules/YuGramKit/Sources/*.swift
+          xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios15.0 \
+            submodules/Camera/Sources/YuGram*.swift \
+            submodules/Camera/CameraLegacy/Sources/YuGramRoundVideoMask.swift
+
+      - name: Fetch pinned Telegram dependencies
+        run: |
+          git submodule sync --recursive
+          git submodule update --init --recursive --depth=1 --jobs=4
 
       - name: Prepare local build configuration
         env:
