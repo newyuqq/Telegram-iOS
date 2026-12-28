@@ -100,6 +100,12 @@ final class LegacyCameraSimplePreviewView: UIView, CameraSimplePreviewView {
     private var previewingDisposable: Disposable?
     private var sceneGeometryObservation: NSKeyValueObservation?
     private let placeholderView = UIImageView()
+    private var maskedPreviewView: UIImageView?
+
+    func showMaskedFrame(_ image: UIImage) {
+        self.maskedPreviewView?.image = image
+    }
+
     private var placeholderGeneration = 0
     
     init(frame: CGRect, main: Bool, roundVideo: Bool = false) {
@@ -114,6 +120,14 @@ final class LegacyCameraSimplePreviewView: UIView, CameraSimplePreviewView {
         }
         
         self.addSubview(self.placeholderView)
+        if roundVideo && YuGramRoundVideoMask.isEnabled {
+            let maskedView = UIImageView()
+            maskedView.backgroundColor = .black
+            maskedView.contentMode = .scaleAspectFit
+            maskedView.isUserInteractionEnabled = false
+            self.addSubview(maskedView)
+            self.maskedPreviewView = maskedView
+        }
     }
     
     required init?(coder: NSCoder) {
@@ -129,6 +143,7 @@ final class LegacyCameraSimplePreviewView: UIView, CameraSimplePreviewView {
 
         self.updateOrientation()
         self.placeholderView.frame = self.bounds.insetBy(dx: -1.0, dy: -1.0)
+        self.maskedPreviewView?.frame = self.bounds
     }
 
     override func didMoveToWindow() {

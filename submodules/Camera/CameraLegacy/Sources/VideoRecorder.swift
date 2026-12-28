@@ -493,7 +493,16 @@ private final class VideoRecorderImpl {
                 RunLoop.current.run(until: maxDate)
             }
             
-            if !audioInput.append(sampleBuffer) {
+            let audio: CMSampleBuffer
+            if let filter = self.configuration.voiceFilter {
+                guard let processed = filter.process(sampleBuffer) else {
+                    return false
+                }
+                audio = processed
+            } else {
+                audio = sampleBuffer
+            }
+            if !audioInput.append(audio) {
                 if let _ = self.assetWriter.error {
                     return false
                 }
@@ -544,9 +553,12 @@ final class VideoRecorder {
         var videoSettings: [String: Any]
         var audioSettings: [String: Any]
 
-        init(videoSettings: [String: Any], audioSettings: [String: Any]) {
+        let voiceFilter: YuGramVoiceFilter?
+
+        init(videoSettings: [String: Any], audioSettings: [String: Any], isRoundVideo: Bool) {
             self.videoSettings = videoSettings
             self.audioSettings = audioSettings
+            self.voiceFilter = isRoundVideo ? YuGramVoiceFilter() : nil
         }
 
         var hasAudio: Bool {

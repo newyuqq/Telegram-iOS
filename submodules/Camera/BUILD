@@ -63,10 +63,12 @@ swift_test(
     name = "CameraTests",
     srcs = [
         "Sources/CameraAudioWriterFormat.swift",
+        "Sources/YuGramPitchShifter.swift",
         "Sources/CameraCaptureMode.swift",
         "Sources/CameraCaptureModeChange.swift",
         "Sources/CameraVideoOrientation.swift",
         "Tests/CameraAudioWriterFormatTests.swift",
+        "Tests/YuGramPitchShifterTests.swift",
         "Tests/CameraCaptureModeTests.swift",
         "Tests/CameraCaptureModeChangeTests.swift",
         "Tests/CameraVideoOrientationTests.swift",

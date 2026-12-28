@@ -34,6 +34,10 @@ final class CameraOutput: NSObject {
     private var previewConnection: AVCaptureConnection?
 
     private var roundVideoFilter: CameraRoundLegacyVideoFilter?
+    private weak var maskedPreview: LegacyCameraSimplePreviewView?
+    private weak var additionalMaskedPreview: LegacyCameraSimplePreviewView?
+    private let previewSlot = DispatchSemaphore(value: 1)
+    private var lastMaskedPreviewTime = 0.0
     private let semaphore = DispatchSemaphore(value: 1)
     private var roundVideoFormatDescriptionCache: [RoundVideoFormatDescriptionCacheEntry] = []
     
@@ -74,6 +78,7 @@ final class CameraOutput: NSObject {
     
     func configure(for session: CameraSession, device: CameraDevice, input: CameraInput, previewView: LegacyCameraSimplePreviewView?, audio: Bool, photo: Bool, metadata: Bool, captureMode: CameraCaptureMode? = nil) {
         self.captureMode = captureMode
+        self.maskedPreview = self.isVideoMessage && YuGramRoundVideoMask.isEnabled ? previewView : nil
         if session.session.canAddOutput(self.videoOutput) {
             if session.hasMultiCam {
                 session.session.addOutputWithNoConnections(self.videoOutput)
@@ -388,7 +393,7 @@ final class CameraOutput: NSObject {
         let outputFileURL = URL(fileURLWithPath: outputFilePath)
         
         let videoRecorder = VideoRecorder(
-            configuration: VideoRecorder.Configuration(videoSettings: videoSettings, audioSettings: audioSettings),
+            configuration: VideoRecorder.Configuration(videoSettings: videoSettings, audioSettings: audioSettings, isRoundVideo: mode == .roundVideo),
             ciContext: self.ciContext,
             orientation: orientation,
             fileUrl: outputFileURL,
@@ -426,6 +431,7 @@ final class CameraOutput: NSObject {
         if case .dualCamera = mode, let position {
             videoRecorder.markPositionChange(position: position, time: .zero)
         } else if case .roundVideo = mode {
+            self.additionalMaskedPreview = additionalOutput?.maskedPreview
             additionalOutput?.masterOutput = self
         }
         
@@ -571,7 +577,8 @@ final class CameraOutput: NSObject {
                 let processedSampleBuffer = self.processRoundVideoSampleBuffer(sampleBuffer, additional: additional, transitionFactor: transitionFactor)
                 if let processedSampleBuffer {
                     videoRecorder.appendSampleBuffer(processedSampleBuffer)
-                } else {
+                } else if !YuGramRoundVideoMask.isEnabled {
+                    // A failed filter render must never substitute an unmasked frame.
                     videoRecorder.appendSampleBuffer(sampleBuffer)
                 }
             }
@@ -647,9 +654,39 @@ final class CameraOutput: NSObject {
         )
         
         if status == noErr, let newSampleBuffer {
+            self.updateMaskedPreview(newPixelBuffer)
             return newSampleBuffer
         }
         return nil
+    }
+
+    /// Called under the same semaphore as rendering. Keep at most one frame
+    /// pending through GPU readback and presentation. Never stall the recorder.
+    private func updateMaskedPreview(_ buffer: CVPixelBuffer) {
+        guard let preview = self.maskedPreview else {
+            return
+        }
+        let now = CACurrentMediaTime()
+        let slot = self.previewSlot
+        guard now - self.lastMaskedPreviewTime >= 1.0 / 20.0, slot.wait(timeout: .now()) == .success else {
+            return
+        }
+        self.lastMaskedPreviewTime = now
+        let additional = self.additionalMaskedPreview
+        let context = self.ciContext
+        Queue.concurrentDefaultQueue().async { [weak preview, weak additional] in
+            let source = CIImage(cvPixelBuffer: buffer)
+            guard let frame = context.createCGImage(source, from: source.extent) else {
+                slot.signal()
+                return
+            }
+            Queue.mainQueue().async { [weak preview, weak additional] in
+                let image = UIImage(cgImage: frame)
+                preview?.showMaskedFrame(image)
+                additional?.showMaskedFrame(image)
+                slot.signal()
+            }
+        }
     }
     
     private var currentPosition: Camera.Position = .front

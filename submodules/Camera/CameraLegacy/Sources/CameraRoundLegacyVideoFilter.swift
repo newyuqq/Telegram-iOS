@@ -13,6 +13,7 @@ final class CameraRoundLegacyVideoFilter {
     private let ciContext: CIContext
     private let colorSpace: CGColorSpace
     private let simple: Bool
+    private let yuGramMask = YuGramRoundVideoMask()
     
     private var resizeFilter: CIFilter?
     private var overlayFilter: CIFilter?
@@ -149,6 +150,9 @@ final class CameraRoundLegacyVideoFilter {
             }
         }
         
+        if let yuGramMask = self.yuGramMask {
+            effectiveSourceImage = yuGramMask.render(effectiveSourceImage, switching: transitionFactor > 0 && transitionFactor < 1)
+        }
         borderFilter.setValue(effectiveSourceImage, forKey: kCIInputBackgroundImageKey)
         
         let finalImage = borderFilter.outputImage

@@ -215,6 +215,7 @@ final class VideoRecorder {
     private let statistics: VideoRecordingStatistics
     private let url: URL
     private let hasAudio: Bool
+    private let voiceFilter = YuGramVoiceFilter()
     private let log: ((String) -> Void)?
     private let durationUpdated: (Double) -> Void
     private let transitionImageUpdated: (UIImage?) -> Void
@@ -905,7 +906,17 @@ final class VideoRecorder {
                 self.pendingAudioBuffers.removeFirst()
                 continue
             }
-            guard audioInput.append(sample.sampleBuffer) else {
+            let audio: CMSampleBuffer
+            if let filter = self.voiceFilter {
+                guard let processed = filter.process(sample.sampleBuffer) else {
+                    self.fail(.audioInitializationError)
+                    return
+                }
+                audio = processed
+            } else {
+                audio = sample.sampleBuffer
+            }
+            guard audioInput.append(audio) else {
                 self.log?("audio sample not appended: \(self.assetWriter?.error.map { String(describing: $0) } ?? "no error")")
                 self.fail(.audioInitializationError)
                 return

@@ -1091,7 +1091,9 @@ public class VideoMessageCameraScreen: ViewController {
             case .hdLanczos:
                 mode = .hdLanczos
             }
-            if let mode {
+            // Masked video notes need the Core Image compositing path. Audio
+            // effects alone run on either recorder, retaining the selected quality.
+            if let mode, !YuGramRoundVideoMask.isEnabled {
                 self.cameraImpl = NeoCameraImpl(roundVideoMode: mode, log: { message in
                     Logger.shared.log("CameraNeo", message)
                 })
