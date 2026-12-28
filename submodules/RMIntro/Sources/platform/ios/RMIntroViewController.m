@@ -326,7 +326,7 @@ typedef enum {
 {
 #if TARGET_OS_MACCATALYST
     // Catalyst: OpenGL ES / GLKit do not exist on Mac Catalyst. Instead of the animated GL intro, show the static
-    // fallback: the sphere and paper-plane textures of the animation as plain image views, laid out exactly where the
+    // fallback: the background and monogram textures of the animation as plain image views, laid out exactly where the
     // GLKView would be, so the rest of the intro (pages, page control, start button, snapshots) works unchanged.
     if (!_isOpenGLLoaded)
     {
@@ -351,12 +351,10 @@ typedef enum {
         sphereView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [_glkView addSubview:sphereView];
 
-        CGFloat planeWidth = floor(size * 0.41);
-        CGFloat planeHeight = floor(planeWidth * 74.0 / 82.0);
-        UIImageView *planeView = [[UIImageView alloc] initWithFrame:CGRectMake(floor((size - planeWidth) / 2.0), floor((size - planeHeight) / 2.0), planeWidth, planeHeight)];
+        UIImageView *planeView = [[UIImageView alloc] initWithFrame:_glkView.bounds];
         planeView.image = [UIImage imageNamed:@"telegram_plane1.png"];
         planeView.contentMode = UIViewContentModeScaleAspectFit;
-        planeView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+        planeView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [_glkView addSubview:planeView];
 
         [self.view addSubview:_glkView];

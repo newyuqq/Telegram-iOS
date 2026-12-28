@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>YuGram</title>
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#1c99ff"/>
+      <stop offset=".54" stop-color="#4440e9"/>
+      <stop offset="1" stop-color="#170b61"/>
+    </linearGradient>
+    <radialGradient id="north" cx=".17" cy="0" r=".86">
+      <stop stop-color="#04ebff" stop-opacity=".68"/>
+      <stop offset=".8" stop-color="#28bfff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="east" cx="1" cy=".78" r=".79">
+      <stop stop-color="#9651ff"/>
+      <stop offset="1" stop-color="#4e00fd" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fold" x1="255" y1="227" x2="533" y2="566" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffffff"/>
+      <stop offset=".38" stop-color="#c0f8ff"/>
+      <stop offset=".78" stop-color="#54dafe"/>
+      <stop offset="1" stop-color="#276edc"/>
+    </linearGradient>
+    <linearGradient id="tail" x1="644" y1="232" x2="519" y2="833" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffffff"/>
+      <stop offset=".53" stop-color="#ebfbff"/>
+      <stop offset=".93" stop-color="#70efff"/>
+      <stop offset="1" stop-color="#4bcdff"/>
+    </linearGradient>
+    <linearGradient id="reflection" x1="0" y1="0" x2=".5" y2="1">
+      <stop stop-color="#ffffff" stop-opacity=".96"/>
+      <stop offset=".85" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <path id="arm" d="M194 286C179 254 195 228 231 228H298C359 228 394 248 418 293L547 533 456 681Z"/>
+    <path id="ribbon" d="M373 783C402 698 429 614 444 550Q449 527 464 505L649 270Q686 224 762 224H802C836 224 850 254 828 283L616 551Q601 569 594 595L562 702C542 770 486 809 405 823Q361 830 373 783Z"/>
+  </defs>
+  <g id="background">
+    <rect width="1024" height="1024" fill="url(#base)"/>
+    <rect width="1024" height="1024" fill="url(#north)"/>
+    <rect width="1024" height="1024" fill="url(#east)"/>
+  </g>
+  <g id="monogram" stroke-linejoin="round">
+    <use href="#arm" fill="url(#fold)"/>
+    <path d="M199 295C178 258 193 228 231 228H298C359 228 394 248 418 293L488 423C430 337 389 289 298 289H246Q216 289 199 295Z" fill="url(#reflection)" opacity=".64"/>
+    <use href="#ribbon" fill="url(#tail)"/>
+    <path d="M416 821C481 778 511 708 531 630Q552 552 603 492L833 248Q841 266 828 283L616 551Q601 569 594 595L562 702Q535 794 416 821Z" fill="#0fd8ff" opacity=".17"/>
+  </g>
+</svg>

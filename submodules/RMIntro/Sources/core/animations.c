@@ -430,8 +430,8 @@ void on_surface_created() {
 
     // Telegram
     telegram_sphere = create_textured_rectangle(CSizeMake(148, 148), telegram_sphere_texture);
-    telegram_plane = create_textured_rectangle(CSizeMake(82, 74), telegram_plane_texture);
-    telegram_plane.params.anchor=xyzMake(6, -5, 0);
+    // YuGram's two icon layers share the same square canvas and center.
+    telegram_plane = create_textured_rectangle(CSizeMake(148, 148), telegram_plane_texture);
 
 
 
