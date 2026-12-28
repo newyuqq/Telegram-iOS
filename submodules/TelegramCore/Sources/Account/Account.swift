@@ -1306,6 +1306,10 @@ public class Account {
     
     public let shouldBeServiceTaskMaster = Promise<AccountServiceTaskMasterMode>()
     public let shouldKeepOnlinePresence = Promise<Bool>()
+    private let yuGramGhostPreference = ValuePromise<Bool>(ignoreRepeated: true)
+    public var yuGramGhostMode: Signal<Bool, NoError> {
+        return self.yuGramGhostPreference.get()
+    }
     /// The app in the foreground, for every account it runs (`shouldKeepOnlinePresence` follows it for the primary
     /// account only): the core path reads the stored state when it turns true.
     public let applicationInForeground = Promise<Bool>(false)
@@ -1409,7 +1413,18 @@ public class Account {
         
         self.contactSyncManager = ContactSyncManager(postbox: postbox, network: network, accountPeerId: peerId, stateManager: self.stateManager)
         self.localInputActivityManager = PeerInputActivityManager()
-        self.accountPresenceManager = AccountPresenceManager(shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), network: network)
+        // Filter the outbound status only. State sync and keepalives still need the real foreground state.
+        let ghostPreference = self.yuGramGhostPreference
+        let ghostObserver = NotificationCenter.default.addObserver(forName: Notification.Name("YuGram.Preferences"), object: nil, queue: .main) { _ in
+            ghostPreference.set(UserDefaults.standard.bool(forKey: "YuGram.ghost"))
+        }
+        self.managedOperationsDisposable.add(ActionDisposable {
+            NotificationCenter.default.removeObserver(ghostObserver)
+        })
+        ghostPreference.set(UserDefaults.standard.bool(forKey: "YuGram.ghost"))
+        let visiblePresence = combineLatest(self.shouldKeepOnlinePresence.get(), ghostPreference.get())
+        |> map { online, ghost in online && !ghost }
+        self.accountPresenceManager = AccountPresenceManager(shouldKeepOnlinePresence: visiblePresence, network: network)
         #if os(iOS)
         // iOS only for now: the Rust engine is the macOS default, and its online keepalive cadence
         // (pings every 1-2 s while the account is in front) has not been measured there.
@@ -1571,7 +1586,24 @@ public class Account {
         self.managedOperationsDisposable.add(managedPendingWalletTransferMessages(postbox: self.postbox).start())
         self.managedOperationsDisposable.add(managedSynchronizeViewStoriesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
         self.managedOperationsDisposable.add(managedSynchronizePeerStoriesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
-        self.managedOperationsDisposable.add(managedLocalTypingActivities(activities: self.localInputActivityManager.allActivities(), postbox: self.stateManager.postbox, network: self.stateManager.network, accountPeerId: self.stateManager.accountPeerId).start())
+        // Re-evaluate ongoing recordings when toggled. Leave call activity and explicit sends alone.
+        let visibleActivities = combineLatest(self.localInputActivityManager.allActivities(), self.yuGramGhostMode)
+        |> map { activities, ghost in
+            guard ghost else {
+                return activities
+            }
+            return activities.mapValues { records in
+                records.filter { record in
+                    switch record.1.activity {
+                    case .typingText, .recordingVoice, .recordingInstantVideo, .choosingSticker:
+                        return false
+                    default:
+                        return true
+                    }
+                }
+            }
+        }
+        self.managedOperationsDisposable.add(managedLocalTypingActivities(activities: visibleActivities, postbox: self.stateManager.postbox, network: self.stateManager.network, accountPeerId: self.stateManager.accountPeerId).start())
         
         let extractedExpr1: [Signal<AccountRunningImportantTasks, NoError>] = [
             self.walletTransferTasksRunning.get() |> map { hasTasks in

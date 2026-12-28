@@ -2869,7 +2869,12 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     
     private func beginReadHistoryManagement() {
         let previousMaxIncomingMessageIndexByNamespace = Atomic<[MessageId.Namespace: MessageIndex]>(value: [:])
-        let readHistory = combineLatest(self.maxVisibleIncomingMessageIndex.get(), self.canReadHistory.get())
+        // Gate both the max read index and the live read actions (including mentions and reactions).
+        // A toggle must also dispose actions already installed in a visible chat.
+        let canReadHistory = combineLatest(self.canReadHistory.get(), self.context.account.yuGramGhostMode)
+        |> map { canRead, ghost in canRead && !ghost }
+        |> distinctUntilChanged
+        let readHistory = combineLatest(self.maxVisibleIncomingMessageIndex.get(), canReadHistory)
         
         self.readHistoryDisposable.set((readHistory |> deliverOnMainQueue).startStrict(next: { [weak self] messageIndex, canRead in
             guard let strongSelf = self else {
@@ -2903,7 +2908,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         }).strict())
         
         self.canReadHistoryDisposable?.dispose()
-        self.canReadHistoryDisposable = (self.canReadHistory.get() |> deliverOnMainQueue).startStrict(next: { [weak self] value in
+        self.canReadHistoryDisposable = (canReadHistory |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             if let strongSelf = self {
                 if strongSelf.canReadHistoryValue != value {
                     strongSelf.canReadHistoryValue = value
