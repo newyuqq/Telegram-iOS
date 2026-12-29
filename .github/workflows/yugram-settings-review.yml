@@ -7,8 +7,8 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: macos-26
-    timeout-minutes: 10
+    runs-on: macos-26-intel
+    timeout-minutes: 23
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -23,7 +23,6 @@ jobs:
           xcrun simctl list runtimes
           runtime=$(xcrun simctl list runtimes -j | python3 -c 'import sys,json; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and "iOS-26-" in r["identifier"]][-1])')
           device=$(xcrun simctl create YuGramCheck com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
-          xcrun simctl boot "$device"
           mkdir -p "$RUNNER_TEMP/Preview.app"
           cp Telegram/Telegram-iOS/Icons.xcassets/YuGramIcon.imageset/*.png "$RUNNER_TEMP/Preview.app/"
           cp submodules/YuGramKit/Sources/*.swift "$RUNNER_TEMP/"
@@ -75,7 +74,10 @@ jobs:
           with open("Preview.app/Info.plist","wb") as f:
               plistlib.dump(dict(CFBundleIdentifier="org.yugram.check",CFBundleExecutable="Preview",CFBundleName="Preview",CFBundlePackageType="APPL",CFBundleVersion="1",CFBundleShortVersionString="1.0",UILaunchScreen={},UIDeviceFamily=[1],MinimumOSVersion="15.0"),f)
           PY
+          echo "Compiling test target"
           xcrun --sdk iphonesimulator swiftc -whole-module-optimization -target "$(uname -m)"-apple-ios15.0-simulator -swift-version 5 *.swift -o Preview.app/Preview
+          echo "Starting simulator"
+          xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" Preview.app
           python3 - "$device" <<'PY'
