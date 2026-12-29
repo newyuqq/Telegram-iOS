@@ -33,3 +33,46 @@ final class YuGramPitchShifterTests: XCTestCase {
         XCTAssertEqual(left.process(1.0), 1.0, accuracy: 0.0001)
     }
 }
+
+final class YuGramVoiceProcessorTests: XCTestCase {
+    func testDisabledAndUnknownEffectsBypass() {
+        for name: String? in [nil, "off", "unknown"] {
+            XCTAssertNil(YuGramVoiceProcessor(voice: name, sampleRate: 48000))
+        }
+        XCTAssertNil(YuGramVoiceProcessor(voice: "echo", sampleRate: 0))
+    }
+
+    func testOpusPacketBoundariesDoNotAffectOutput() throws {
+        var input = (0 ..< 19200).map { Int16(25000.0 * sin(2.0 * .pi * Double($0) * 217.0 / 48000.0)) }
+        input[0] = .min
+        input[1] = .max
+        for name in ["high", "low", "robot", "echo", "radio"] {
+            let continuous = try XCTUnwrap(YuGramVoiceProcessor(voice: name, sampleRate: 48000))
+            let chunked = try XCTUnwrap(YuGramVoiceProcessor(voice: name, sampleRate: 48000))
+            var reference = input
+            reference.withUnsafeMutableBufferPointer { continuous.processPCM($0) }
+            var packets = input
+            packets.withUnsafeMutableBufferPointer { buffer in
+                for offset in stride(from: 0, to: buffer.count, by: 960) {
+                    chunked.processPCM(UnsafeMutableBufferPointer(rebasing: buffer[offset ..< offset + 960]))
+                }
+            }
+            XCTAssertTrue(reference == packets, name)
+            XCTAssertTrue(input != packets, name)
+            XCTAssertTrue(packets.contains { abs(Int($0)) > 1000 }, name)
+        }
+    }
+
+    func testDelayAndFreshRecordingIsolation() throws {
+        let echo = try XCTUnwrap(YuGramVoiceProcessor(voice: "echo", sampleRate: 48000))
+        XCTAssertEqual(echo.process(1), 0.70, accuracy: 0.001)
+        for _ in 1 ..< 8640 {
+            XCTAssertEqual(echo.process(0), 0)
+        }
+        XCTAssertEqual(echo.process(0), 0.225, accuracy: 0.001)
+        let fresh = try XCTUnwrap(YuGramVoiceProcessor(voice: "echo", sampleRate: 48000))
+        for _ in 0 ..< 9600 {
+            XCTAssertEqual(fresh.process(0), 0)
+        }
+    }
+}

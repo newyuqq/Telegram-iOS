@@ -4,19 +4,14 @@ import Foundation
 
 /// Created once per round-video segment. Call only on the recorder's media queue.
 public final class YuGramVoiceFilter {
-    private let ratio: Double
+    private let effect: YuGramVoiceProcessor.Effect
     private var sampleRate = 0.0
-    private var channels: [YuGramPitchShifter] = []
+    private var channels: [YuGramVoiceProcessor] = []
 
     public init?() {
-        switch UserDefaults.standard.string(forKey: "YuGram.voice") {
-        case "high":
-            self.ratio = 1.33
-        case "low":
-            self.ratio = 0.75
-        default:
-            return nil
-        }
+        guard let name = UserDefaults.standard.string(forKey: "YuGram.voice"),
+              let effect = YuGramVoiceProcessor.Effect(rawValue: name) else { return nil }
+        self.effect = effect
     }
 
     /// Capture buffers are shared with the metering code. Make a private copy
@@ -41,14 +36,14 @@ public final class YuGramVoiceFilter {
         if self.channels.count != Int(format.channelCount) || self.sampleRate != format.sampleRate {
             self.sampleRate = format.sampleRate
             self.channels = (0 ..< Int(format.channelCount)).map { _ in
-                YuGramPitchShifter(sampleRate: format.sampleRate, ratio: self.ratio)
+                YuGramVoiceProcessor(effect: self.effect, sampleRate: format.sampleRate)
             }
         }
         for (index, shifter) in self.channels.enumerated() {
             if let samples = pcm.int16ChannelData?[index] {
                 for frame in 0 ..< frames {
                     let i = frame * pcm.stride
-                    samples[i] = Int16(clamping: Int(shifter.process(Double(samples[i])).rounded()))
+                    samples[i] = Int16(clamping: Int((shifter.process(Double(samples[i]) / 32768.0) * 32768.0).rounded()))
                 }
             } else if let samples = pcm.floatChannelData?[index] {
                 for frame in 0 ..< frames {
@@ -58,7 +53,7 @@ public final class YuGramVoiceFilter {
             } else if let samples = pcm.int32ChannelData?[index] {
                 for frame in 0 ..< frames {
                     let i = frame * pcm.stride
-                    samples[i] = Int32(clamping: Int(shifter.process(Double(samples[i])).rounded()))
+                    samples[i] = Int32(clamping: Int((shifter.process(Double(samples[i]) / 2147483648.0) * 2147483648.0).rounded()))
                 }
             } else {
                 return nil

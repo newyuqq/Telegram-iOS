@@ -16,6 +16,11 @@ final class YuGramSettings: UITableViewController {
         let note: String
     }
 
+    private static let voices = [
+        ("off", "Обычный"), ("low", "Ниже"), ("high", "Выше"),
+        ("robot", "Робот"), ("echo", "Эхо"), ("radio", "Рация")
+    ]
+
     private let account: Int64
     private var wallet: LocalCollection
     private let sections = [
@@ -27,13 +32,14 @@ final class YuGramSettings: UITableViewController {
             .toggle("usernames", "Значок NFT у имён", "at", true),
             .toggle("localNFT", "Локальные NFT в профиле", "diamond.fill", true)
         ], note: "Числовой ID в профиле копируется по нажатию. Локальную коллекцию видите только вы."),
+        Section(title: "Войсченджер", rows: [
+            .menu("voiceMessage", "Голосовые сообщения", "mic.fill", YuGramSettings.voices),
+            .menu("voice", "Видеокружки", "waveform", YuGramSettings.voices)
+        ], note: "Выберите эффект перед записью. Его услышит получатель. Чтобы послушать результат перед отправкой, приостановите запись и нажмите ▶. На звонки и диктовку эффект не влияет."),
         Section(title: "Видеокружки", rows: [
             .menu("mask", "Маска", "theatermasks.fill", [
                 ("off", "Без маски"), ("pixel", "Пиксели"), ("blur", "Размытие"),
                 ("clown", "Клоун"), ("question", "? и размытие")
-            ]),
-            .menu("voice", "Голос", "waveform", [
-                ("off", "Обычный"), ("low", "Ниже"), ("high", "Выше")
             ])
         ], note: "Эффект попадёт в запись. С масками видео записывается в 400 × 400. Распознавание лица может ошибаться."),
         Section(title: "Локальный баланс", rows: [.buy(.stars), .buy(.gram)],

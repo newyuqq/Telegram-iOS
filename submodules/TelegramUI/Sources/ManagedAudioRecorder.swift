@@ -1,4 +1,5 @@
 import Foundation
+import class Camera.YuGramVoiceProcessor
 import SwiftSignalKit
 import CoreMedia
 import AVFoundation
@@ -163,6 +164,8 @@ final class ManagedAudioRecorderContext {
     private var oggWriter: TGOggOpusWriter
     private var dataItem: TGDataItem
     private var audioBuffer = Data()
+    private let voicePreset = UserDefaults.standard.string(forKey: "YuGram.voiceMessage")
+    private lazy var voiceProcessor = YuGramVoiceProcessor(voice: self.voicePreset, sampleRate: 48000)
     
     private let audioUnit = Atomic<AudioUnit?>(value: nil)
     
@@ -514,6 +517,9 @@ final class ManagedAudioRecorderContext {
                     self.dataItem = TGDataItem(data: trimmedData)
                     self.oggWriter = TGOggOpusWriter()
                     self.oggWriter.beginAppend(with: self.dataItem)
+                    // Never let a cut-off syllable reappear through an echo or a delayed pitch tap.
+                    self.audioBuffer.removeAll(keepingCapacity: true)
+                    self.voiceProcessor = YuGramVoiceProcessor(voice: self.voicePreset, sampleRate: 48000)
                 }
                                           
                 EngineTempBox.shared.dispose(tempSourceFile)
@@ -648,7 +654,11 @@ final class ManagedAudioRecorderContext {
                 self.audioBuffer.append(currentEncoderPacket.assumingMemoryBound(to: UInt8.self), count: currentEncoderPacketSize)
                 break
             } else {
-                self.processWaveformPreview(samples: currentEncoderPacket.assumingMemoryBound(to: Int16.self), count: currentEncoderPacketSize / 2)
+                // Dictation taps above have already consumed the original voice. Only the
+                // new packet is filtered, so a resumed draft is never processed twice.
+                let pcm = currentEncoderPacket.assumingMemoryBound(to: Int16.self)
+                self.voiceProcessor?.processPCM(UnsafeMutableBufferPointer(start: pcm, count: currentEncoderPacketSize / 2))
+                self.processWaveformPreview(samples: pcm, count: currentEncoderPacketSize / 2)
                 
                 self.oggWriter.writeFrame(currentEncoderPacket.assumingMemoryBound(to: UInt8.self), frameByteCount: UInt(currentEncoderPacketSize))
                 

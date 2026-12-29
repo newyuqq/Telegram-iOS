@@ -64,6 +64,7 @@ swift_test(
     srcs = [
         "Sources/CameraAudioWriterFormat.swift",
         "Sources/YuGramPitchShifter.swift",
+        "Sources/YuGramVoiceProcessor.swift",
         "Sources/CameraCaptureMode.swift",
         "Sources/CameraCaptureModeChange.swift",
         "Sources/CameraVideoOrientation.swift",

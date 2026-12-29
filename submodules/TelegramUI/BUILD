@@ -83,6 +83,7 @@ swift_library(
     }),
     deps = [
         "//submodules/YuGramKit",
+        "//submodules/Camera",
         "//submodules/CrashReporting:CrashReporting",
         "//third-party/recaptcha:RecaptchaEnterprise",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
