@@ -9,6 +9,10 @@ on:
       - 'MODULE.bazel'
       - 'versions.json'
       - '.github/workflows/yugram-checks.yml'
+      - 'submodules/TelegramCallsUI/BUILD'
+      - 'submodules/Display/Source/ReservedArea.swift'
+      - 'submodules/Display/Source/WindowContent.swift'
+      - 'submodules/DebugSettingsUI/Sources/SimPlanStatusCheck.swift'
       - 'submodules/YuGramKit/**'
       - 'submodules/Camera/**/YuGram*.swift'
       - 'YuGramBot/**'
@@ -27,6 +31,9 @@ jobs:
           sparse-checkout: |
             .github/ci
             build-system/Make
+            submodules/TelegramCallsUI
+            submodules/Display/Source
+            submodules/DebugSettingsUI/Sources
             submodules/YuGramKit
             submodules/Camera
             YuGramBot
@@ -42,6 +49,12 @@ jobs:
           env = BuildEnvironment(root, bazel, override_bazel_version=False, override_xcode_version=False)
           print(f"Verified Bazel {env.bazel_version} and Xcode {env.xcode_version}")
           PY
+      - name: Parse the SDK compatibility paths for iPhone
+        run: |
+          xcrun --sdk iphoneos swiftc -frontend -parse -swift-version 5 -target arm64-apple-ios15.0 \
+            submodules/Display/Source/{ReservedArea,WindowContent}.swift \
+            submodules/DebugSettingsUI/Sources/SimPlanStatusCheck.swift \
+            submodules/TelegramCallsUI/Sources/Screencast/ScreenCaptureKitScreencastSource.swift
       - name: Check iOS modules independently of Telegram
         run: |
           xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios15.0 \

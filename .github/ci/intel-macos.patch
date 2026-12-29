@@ -31,3 +31,15 @@
 +    "bazel": "9.2.0:14c9bcb01303b38192e0e2895051c1bcf19bf89d7e416f5aeeeb48b6b624cfbf",
 +    "macos": "26"
  }
+--- a/submodules/TelegramCallsUI/BUILD
++++ b/submodules/TelegramCallsUI/BUILD
+@@ -53,8 +53,3 @@
+     ],
+-    # ScreenCaptureKit (in-app screen sharing, iOS 27) is in the device SDK only: weak, so iOS 15-26
+-    # launch, and not on the simulator, whose SDK has no such framework to link against.
+-    linkopts = select({
+-        "@build_bazel_apple_support//constraints:simulator": [],
+-        "//conditions:default": ["-Wl,-weak_framework,ScreenCaptureKit"],
+-    }),
++    # The iOS 26 SDK uses the broadcast extension for screen sharing.
+     data = [
