@@ -63,15 +63,21 @@ jobs:
           (pathlib.Path(os.environ['RUNNER_TEMP']) / 'config.json').write_text(json.dumps(config))
           PY
 
-      - name: Compile YuGram for iPhone and iPad with test signing
+      - name: Compile unsigned YuGram for iPhone and iPad
         run: |
-          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          # Make.py reads the template for build metadata only. Keep profiles out of all device bundles.
+          printf '\nbuild --//Telegram:disableProvisioningProfiles\nbuild --features=disable_legacy_signing\n' >> .bazelrc
           python3 -u build-system/Make/Make.py build \
             --configurationPath="$RUNNER_TEMP/config.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
             --configuration=release_arm64 --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
           cp bazel-bin/Telegram/Telegram.ipa "$RUNNER_TEMP/YuGram.ipa"
           unzip -tq "$RUNNER_TEMP/YuGram.ipa"
+          unzip -Z1 "$RUNNER_TEMP/YuGram.ipa" > "$RUNNER_TEMP/ipa-files.txt"
+          if grep -Ei '[.]mobileprovision$' "$RUNNER_TEMP/ipa-files.txt"; then
+            echo "::error::Unexpected provisioning profile in unsigned IPA"
+            exit 1
+          fi
           unzip -p "$RUNNER_TEMP/YuGram.ipa" 'Payload/Telegram.app/Info.plist' > "$RUNNER_TEMP/app.plist"
           test "$(plutil -extract CFBundleDisplayName raw "$RUNNER_TEMP/app.plist")" = YuGram
           shasum -a 256 "$RUNNER_TEMP/YuGram.ipa"
