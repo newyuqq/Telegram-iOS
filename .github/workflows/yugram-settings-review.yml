@@ -1,0 +1,118 @@
+name: YuGram settings simulator check
+on:
+  push:
+    branches: [yugram]
+    paths: ['.github/workflows/yugram-settings-review.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            submodules/YuGramKit
+            Telegram/Telegram-iOS/Icons.xcassets/YuGramIcon.imageset
+      - name: Launch the offline settings screen on a fresh simulator
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcrun simctl list runtimes
+          runtime=$(xcrun simctl list runtimes -j | python3 -c 'import sys,json; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and "iOS-26-" in r["identifier"]][-1])')
+          device=$(xcrun simctl create YuGramCheck com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
+          xcrun simctl boot "$device"
+          mkdir -p "$RUNNER_TEMP/Preview.app"
+          cp Telegram/Telegram-iOS/Icons.xcassets/YuGramIcon.imageset/*.png "$RUNNER_TEMP/Preview.app/"
+          cp submodules/YuGramKit/Sources/*.swift "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          sed -i '' '/DeviceModeration.shared.refresh()/d' YuGramSettings.swift
+          cat > Review.swift <<'SWIFT'
+          import UIKit
+          @main final class Review: UIResponder, UIApplicationDelegate {
+              var window: UIWindow?
+              func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+                  let w = UIWindow(frame: UIScreen.main.bounds)
+                  self.window = w
+                  w.overrideUserInterfaceStyle = .light
+                  var saved = false
+                  let settings = YuGramSettings(account: 1, keepDeletedMessages: false, setKeepDeletedMessages: { saved = $0 }, removeDeletedMessages: { fatalError("No confirmation given") })
+                  w.rootViewController = UINavigationController(rootViewController: settings)
+                  w.makeKeyAndVisible()
+                  func capture(_ name: String) {
+                      let format = UIGraphicsImageRendererFormat()
+                      format.scale = 1
+                      let output = UIGraphicsImageRenderer(bounds: w.bounds, format: format).jpegData(withCompressionQuality: 0.86) { _ in
+                          w.drawHierarchy(in: w.bounds, afterScreenUpdates: true)
+                      }
+                      try! output.write(to: URL(fileURLWithPath: NSHomeDirectory() + "/Documents/" + name + ".jpg"))
+                  }
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                      capture("light")
+                      for section in 0...1 {
+                          settings.tableView(settings.tableView, didSelectRowAt: IndexPath(row: 0, section: section))
+                      }
+                      precondition(saved && UserDefaults.standard.bool(forKey: "YuGram.ghost"))
+                      w.overrideUserInterfaceStyle = .dark
+                  }
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                      capture("dark")
+                      settings.tableView(settings.tableView, didSelectRowAt: IndexPath(row: 1, section: 1))
+                  }
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                      capture("confirm")
+                      precondition(settings.presentedViewController is UIAlertController)
+                      try! Data().write(to: URL(fileURLWithPath: NSHomeDirectory() + "/Documents/checked"))
+                  }
+                  return true
+              }
+          }
+          SWIFT
+          python3 - <<'PY'
+          import plistlib
+          with open("Preview.app/Info.plist","wb") as f:
+              plistlib.dump(dict(CFBundleIdentifier="org.yugram.check",CFBundleExecutable="Preview",CFBundleName="Preview",CFBundlePackageType="APPL",CFBundleVersion="1",CFBundleShortVersionString="1.0",UILaunchScreen={},UIDeviceFamily=[1],MinimumOSVersion="15.0"),f)
+          PY
+          xcrun --sdk iphonesimulator swiftc -whole-module-optimization -target "$(uname -m)"-apple-ios15.0-simulator -swift-version 5 *.swift -o Preview.app/Preview
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" Preview.app
+          python3 - "$device" <<'PY'
+          from subprocess import Popen,check_output,run,TimeoutExpired
+          from pathlib import Path
+          import time,signal,sys,base64
+          device=sys.argv[1]
+          common=["xcrun","simctl"]
+          frames=Path(check_output(common+["get_app_container",device,"org.yugram.check","data"],text=True).strip())/"Documents"
+          proc=Popen(common+["io",device,"recordVideo","--codec=h264","capture.mov"])
+          try:
+              time.sleep(4)
+              run(common+["launch",device,"org.yugram.check"],check=True,timeout=90)
+              for i in range(110):
+                  if (frames/"checked").exists(): break
+                  time.sleep(1)
+              for file in sorted(frames.glob("*.jpg")):
+                  print(file.stem+" screenshot",flush=True)
+                  print("YUFRAME"+base64.b64encode(file.read_bytes()).decode(),flush=True)
+              assert (frames/"checked").exists()
+          finally:
+              proc.send_signal(signal.SIGINT)
+              try: proc.wait(timeout=25)
+              except TimeoutExpired: proc.kill()
+          PY
+          cat > frames.swift <<'SWIFT'
+          import AVFoundation
+          import AppKit
+          let asset = AVURLAsset(url: URL(fileURLWithPath: "capture.mov"))
+          let generator = AVAssetImageGenerator(asset: asset)
+          generator.maximumSize = CGSize(width: 416, height: 960)
+          generator.appliesPreferredTrackTransform = true
+          for offset in [6.8, 3.5, 0.6] {
+              let t = CMTime(seconds: max(0,asset.duration.seconds - offset),preferredTimescale:600)
+              let image = try generator.copyCGImage(at: t,actualTime: nil)
+              let data = NSBitmapImageRep(cgImage: image).representation(using: .jpeg,properties: [.compressionFactor:0.76])!
+              print("YUFRAME" + data.base64EncodedString())
+          }
+          SWIFT
+          if test -s capture.mov; then xcrun swift frames.swift; fi
