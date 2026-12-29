@@ -26,32 +26,52 @@ struct PeerInputActivityRecord: Equatable {
     let updateId: Int32
 }
 
-private final class ManagedLocalTypingActivitiesContext {
-    private var disposables: [PeerActivitySpace: (PeerInputActivityRecord, MetaDisposable)] = [:]
+private extension PeerInputActivity {
+    var hiddenInGhostMode: Bool {
+        switch self {
+        case .typingText, .recordingVoice, .recordingInstantVideo, .choosingSticker:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+final class ManagedLocalTypingActivitiesContext {
+    // A nil record tracks a single cancellation until the activity ends or becomes visible again.
+    private var disposables: [PeerActivitySpace: (PeerInputActivityRecord?, MetaDisposable)] = [:]
     
-    func update(activities: [PeerActivitySpace: [(PeerId, PeerInputActivityRecord)]]) -> (start: [(PeerActivitySpace, PeerInputActivityRecord?, MetaDisposable)], dispose: [MetaDisposable]) {
+    func update(activities: [PeerActivitySpace: [(PeerId, PeerInputActivityRecord)]], ghostMode: Bool) -> (start: [(PeerActivitySpace, PeerInputActivityRecord?, MetaDisposable)], dispose: [MetaDisposable]) {
         var start: [(PeerActivitySpace, PeerInputActivityRecord?, MetaDisposable)] = []
         var dispose: [MetaDisposable] = []
         
         var validPeerIds = Set<PeerActivitySpace>()
-        for (peerId, record) in activities {
-            if let activity = record.first?.1 {
-                validPeerIds.insert(peerId)
-                
-                let currentRecord = self.disposables[peerId]
-                if currentRecord == nil || currentRecord!.0 != activity {
-                    if let disposable = currentRecord?.1 {
-                        dispose.append(disposable)
-                    }
-                    
-                    let disposable = MetaDisposable()
-                    start.append((peerId, activity, disposable))
-                    
-                    self.disposables[peerId] = (activity, disposable)
+        for (peerId, records) in activities where !records.isEmpty {
+            let activity = records.first(where: { _, record in
+                if peerId.peerId.namespace == Namespaces.Peer.SecretChat && record.activity != .typingText {
+                    return false
+                }
+                return !ghostMode || !record.activity.hiddenInGhostMode
+            })?.1
+            let currentRecord = self.disposables[peerId]
+            // Never signal a chat first entered in ghost mode. If typing was already visible,
+            // send an explicit stop in this exact chat/topic instead of waiting for a timeout.
+            if activity == nil {
+                guard ghostMode, let currentRecord, currentRecord.0?.activity.hiddenInGhostMode != false else {
+                    continue
                 }
             }
+            validPeerIds.insert(peerId)
+            if currentRecord?.0 != activity {
+                if let disposable = currentRecord?.1 {
+                    dispose.append(disposable)
+                }
+                let disposable = MetaDisposable()
+                start.append((peerId, activity, disposable))
+                self.disposables[peerId] = (activity, disposable)
+            }
         }
-        
+
         var removePeerIds: [PeerActivitySpace] = []
         for key in self.disposables.keys {
             if !validPeerIds.contains(key) {
@@ -75,12 +95,12 @@ private final class ManagedLocalTypingActivitiesContext {
     }
 }
 
-func managedLocalTypingActivities(activities: Signal<[PeerActivitySpace: [(PeerId, PeerInputActivityRecord)]], NoError>, postbox: Postbox, network: Network, accountPeerId: PeerId) -> Signal<Void, NoError> {
+func managedLocalTypingActivities(activities: Signal<[PeerActivitySpace: [(PeerId, PeerInputActivityRecord)]], NoError>, ghostMode: Signal<Bool, NoError>, postbox: Postbox, network: Network, accountPeerId: PeerId) -> Signal<Void, NoError> {
     return Signal { subscriber in
         let context = Atomic(value: ManagedLocalTypingActivitiesContext())
-        let disposable = activities.start(next: { activities in
+        let disposable = combineLatest(activities, ghostMode).start(next: { activities, ghostMode in
             let (start, dispose) = context.with { context in
-                return context.update(activities: activities)
+                return context.update(activities: activities, ghostMode: ghostMode)
             }
             
             for disposable in dispose {
@@ -157,7 +177,8 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
                     }
                 }
             }
-            if let _ = peer as? TelegramUser {
+            // A stop must still reach the peer if their presence changed while typing.
+            if activity != nil, peer is TelegramUser {
                 if let presence = transaction.getPeerPresence(peerId: peerId) as? TelegramUserPresence {
                     switch presence.status {
                     case .none, .lastWeek, .lastMonth:
@@ -188,9 +209,8 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
                 |> mapToSignal { _ -> Signal<Void, NoError> in
                     return .complete()
                 }
-            } else if let peer = peer as? TelegramSecretChat, activity == .typingText {
-                let _ = PeerId(peer.id.toInt64())
-                return network.request(Api.functions.messages.setEncryptedTyping(peer: .inputEncryptedChat(.init(chatId: Int32(peer.id.id._internalGetInt64Value()), accessHash: peer.accessHash)), typing: .boolTrue))
+            } else if let peer = peer as? TelegramSecretChat, activity == .typingText || activity == nil {
+                return network.request(Api.functions.messages.setEncryptedTyping(peer: .inputEncryptedChat(.init(chatId: Int32(peer.id.id._internalGetInt64Value()), accessHash: peer.accessHash)), typing: activity == nil ? .boolFalse : .boolTrue))
                 |> `catch` { _ -> Signal<Api.Bool, NoError> in
                     return .single(.boolFalse)
                 }

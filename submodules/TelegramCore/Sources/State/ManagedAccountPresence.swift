@@ -6,6 +6,21 @@ import MtProtoKit
 
 private typealias SignalKitTimer = SwiftSignalKit.Timer
 
+struct OutboundAccountPresence {
+    private var wasActive = false
+    private(set) var isOnline = false
+
+    /// Returns the status to send, or nil when the server needs no update.
+    mutating func update(active: Bool, ghostMode: Bool) -> Bool? {
+        let online = active && !ghostMode
+        // Reassert offline on each foreground entry in ghost mode, including a cold start.
+        // An inactive secondary account should never wake up just to send this update.
+        let shouldSend = self.isOnline != online || (active && !self.wasActive)
+        self.wasActive = active
+        self.isOnline = online
+        return shouldSend ? online : nil
+    }
+}
 
 private final class AccountPresenceManagerImpl {
     private let queue: Queue
@@ -16,21 +31,19 @@ private final class AccountPresenceManagerImpl {
     private let currentRequestDisposable = MetaDisposable()
     private var onlineTimer: SignalKitTimer?
     
-    private var wasOnline: Bool = false
+    private var presence = OutboundAccountPresence()
     
-    init(queue: Queue, shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
+    init(queue: Queue, shouldKeepOnlinePresence: Signal<Bool, NoError>, ghostMode: Signal<Bool, NoError>, network: Network) {
         self.queue = queue
         self.network = network
         
-        self.shouldKeepOnlinePresenceDisposable = (shouldKeepOnlinePresence
-        |> distinctUntilChanged
-        |> deliverOn(self.queue)).start(next: { [weak self] value in
-            guard let `self` = self else {
+        self.shouldKeepOnlinePresenceDisposable = (combineLatest(shouldKeepOnlinePresence, ghostMode)
+        |> deliverOn(self.queue)).start(next: { [weak self] active, ghostMode in
+            guard let self else {
                 return
             }
-            if self.wasOnline != value {
-                self.wasOnline = value
-                self.updatePresence(value)
+            if let online = self.presence.update(active: active, ghostMode: ghostMode) {
+                self.updatePresence(online)
             }
         })
     }
@@ -46,7 +59,7 @@ private final class AccountPresenceManagerImpl {
         let request: Signal<Api.Bool, MTRpcError>
         if isOnline {
             let timer = SignalKitTimer(timeout: 30.0, repeat: false, completion: { [weak self] in
-                guard let strongSelf = self else {
+                guard let strongSelf = self, strongSelf.presence.isOnline else {
                     return
                 }
                 strongSelf.updatePresence(true)
@@ -77,10 +90,10 @@ final class AccountPresenceManager {
     private let queue = Queue()
     private let impl: QueueLocalObject<AccountPresenceManagerImpl>
     
-    init(shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
+    init(shouldKeepOnlinePresence: Signal<Bool, NoError>, ghostMode: Signal<Bool, NoError>, network: Network) {
         let queue = self.queue
         self.impl = QueueLocalObject(queue: self.queue, generate: {
-            return AccountPresenceManagerImpl(queue: queue, shouldKeepOnlinePresence: shouldKeepOnlinePresence, network: network)
+            return AccountPresenceManagerImpl(queue: queue, shouldKeepOnlinePresence: shouldKeepOnlinePresence, ghostMode: ghostMode, network: network)
         })
     }
     
