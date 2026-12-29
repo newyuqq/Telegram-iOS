@@ -10,12 +10,26 @@ public enum YuGram {
         DeviceModeration.shared.start()
     }
 
-    public static func showSettings(account: Int64) {
+    public static func showSettings(
+        account: Int64,
+        keepDeletedMessages: Bool,
+        setKeepDeletedMessages: @escaping (Bool) -> Void,
+        removeDeletedMessages: @escaping () -> Void
+    ) {
         guard var controller = self.scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return }
         while let presented = controller.presentedViewController {
             controller = presented
         }
-        let navigation = UINavigationController(rootViewController: YuGramSettings(account: account))
+        if (controller as? UINavigationController)?.viewControllers.first is YuGramSettings {
+            return
+        }
+        let settings = YuGramSettings(
+            account: account,
+            keepDeletedMessages: keepDeletedMessages,
+            setKeepDeletedMessages: setKeepDeletedMessages,
+            removeDeletedMessages: removeDeletedMessages
+        )
+        let navigation = UINavigationController(rootViewController: settings)
         navigation.modalPresentationStyle = .formSheet
         controller.present(navigation, animated: true)
     }

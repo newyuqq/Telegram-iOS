@@ -3,6 +3,8 @@ import UIKit
 final class YuGramSettings: UITableViewController {
     private enum Row {
         case toggle(String, String, String, Bool)
+        case keepDeletedMessages
+        case removeDeletedMessages
         case menu(String, String, String, [(String, String)])
         case buy(LocalCollection.Currency)
         case gift(Int)
@@ -22,11 +24,18 @@ final class YuGramSettings: UITableViewController {
     ]
 
     private let account: Int64
+    private var keepDeletedMessages: Bool
+    private let setKeepDeletedMessages: (Bool) -> Void
+    private let removeDeletedMessages: () -> Void
     private var wallet: LocalCollection
     private let sections = [
         Section(title: "Приватность", rows: [
             .toggle("ghost", "Режим призрака", "eye.slash.fill", false)
-        ], note: "Скрывает набор текста, запись и автоматические отметки о прочтении в чатах. Активность в других клиентах и отправленные сообщения могут выдать ваш онлайн."),
+        ], note: "YuGram скрывает статусы «в сети» и «печатает», запись голоса и видеокружков, а также автоматические отметки о прочтении. Отправленные сообщения и другие сеансы могут выдать вашу активность."),
+        Section(title: "Удалённые сообщения", rows: [
+            .keepDeletedMessages,
+            .removeDeletedMessages
+        ], note: "После удаления уже полученные входящие сообщения остаются на устройстве во всех чатах аккаунта. Сообщения с таймером и одноразовые медиа не сохраняются. Удерживайте копию, чтобы удалить её. При отключении старые копии останутся, новые не появятся."),
         Section(title: "Оформление", rows: [
             .toggle("snow", "Снег в чатах", "snowflake", false),
             .toggle("usernames", "Значок NFT у имён", "at", true),
@@ -50,8 +59,16 @@ final class YuGramSettings: UITableViewController {
                 note: "Для проверки блокировок сервер YuGram получает случайный ключ установки. При привязке бот свяжет устройство с вашим Telegram ID. Бейдж выдаётся через бота и делает роль и ID видимыми в YuGram.")
     ]
 
-    init(account: Int64) {
+    init(
+        account: Int64,
+        keepDeletedMessages: Bool,
+        setKeepDeletedMessages: @escaping (Bool) -> Void,
+        removeDeletedMessages: @escaping () -> Void
+    ) {
         self.account = account
+        self.keepDeletedMessages = keepDeletedMessages
+        self.setKeepDeletedMessages = setKeepDeletedMessages
+        self.removeDeletedMessages = removeDeletedMessages
         self.wallet = LocalCollection.load(account)
         super.init(style: .insetGrouped)
     }
@@ -96,6 +113,17 @@ final class YuGramSettings: UITableViewController {
         self.sections[section].note
     }
 
+    private func toggle(title: String, isOn: Bool, changed: @escaping (Bool) -> Void) -> UISwitch {
+        let control = UISwitch()
+        control.accessibilityLabel = title
+        control.isOn = isOn
+        control.addAction(UIAction { [weak control] _ in
+            guard let control else { return }
+            changed(control.isOn)
+        }, for: .valueChanged)
+        return control
+    }
+
     override func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
         var content = cell.defaultContentConfiguration()
@@ -108,16 +136,27 @@ final class YuGramSettings: UITableViewController {
         case let .toggle(key, title, image, initial):
             content.text = title
             content.image = UIImage(systemName: image)
-            let control = UISwitch()
-            control.accessibilityLabel = title
-            control.isOn = defaults.object(forKey: "YuGram." + key) as? Bool ?? initial
-            control.addAction(UIAction { [weak control] _ in
-                guard let control else { return }
-                defaults.set(control.isOn, forKey: "YuGram." + key)
+            let isOn = defaults.object(forKey: "YuGram." + key) as? Bool ?? initial
+            cell.accessoryView = self.toggle(title: title, isOn: isOn) { value in
+                defaults.set(value, forKey: "YuGram." + key)
                 NotificationCenter.default.post(name: YuGram.preferencesChanged, object: nil)
-            }, for: .valueChanged)
-            cell.accessoryView = control
+            }
             cell.selectionStyle = .none
+        case .keepDeletedMessages:
+            let title = "Сохранять удалённые"
+            content.text = title
+            content.image = UIImage(systemName: "archivebox.fill")
+            cell.accessoryView = self.toggle(title: title, isOn: self.keepDeletedMessages) { [weak self] value in
+                self?.keepDeletedMessages = value
+                self?.setKeepDeletedMessages(value)
+            }
+            cell.selectionStyle = .none
+        case .removeDeletedMessages:
+            content.text = "Удалить все копии"
+            content.textProperties.color = .systemRed
+            content.image = UIImage(systemName: "trash")
+            content.imageProperties.tintColor = .systemRed
+            cell.accessibilityTraits.insert(.button)
         case let .menu(key, title, image, choices):
             let current = defaults.string(forKey: "YuGram." + key) ?? "off"
             content.text = title
@@ -167,12 +206,18 @@ final class YuGramSettings: UITableViewController {
         choices.popoverPresentationController?.sourceView = tableView
         choices.popoverPresentationController?.sourceRect = tableView.rectForRow(at: path)
         switch self.sections[path.section].rows[path.row] {
-        case .toggle:
+        case .toggle, .keepDeletedMessages:
             if let control = tableView.cellForRow(at: path)?.accessoryView as? UISwitch {
                 control.setOn(!control.isOn, animated: true)
                 control.sendActions(for: .valueChanged)
             }
             return
+        case .removeDeletedMessages:
+            choices.title = "Удалить все копии?"
+            choices.message = "Копии удалённых сообщений исчезнут из всех чатов этого аккаунта на устройстве. Отменить это действие нельзя."
+            choices.addAction(UIAlertAction(title: "Удалить все копии", style: .destructive) { [weak self] _ in
+                self?.removeDeletedMessages()
+            })
         case let .menu(key, title, _, values):
             choices.title = title
             for (id, name) in values {
