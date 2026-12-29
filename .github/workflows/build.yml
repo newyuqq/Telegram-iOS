@@ -65,8 +65,7 @@ jobs:
 
       - name: Compile unsigned YuGram for iPhone and iPad
         run: |
-          # Make.py reads the template for build metadata only. Keep profiles out of all device bundles.
-          printf '\nbuild --//Telegram:disableProvisioningProfiles\nbuild --features=disable_legacy_signing\n' >> .bazelrc
+          bash .github/ci/prepare-unsigned.sh
           python3 -u build-system/Make/Make.py build \
             --configurationPath="$RUNNER_TEMP/config.json" \
             --codesigningInformationPath=build-system/fake-codesigning \

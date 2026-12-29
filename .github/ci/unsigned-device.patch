@@ -1,0 +1,35 @@
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -231,3 +231,3 @@
+     module_name = "rules_apple",
+-    path = "./build-system/bazel-rules/rules_apple",
++    path = "./build-system/bazel-rules/rules_apple_unsigned",
+ )
+--- a/build-system/bazel-rules/rules_apple_unsigned/apple/internal/ios_rules.bzl
++++ b/build-system/bazel-rules/rules_apple_unsigned/apple/internal/ios_rules.bzl
+@@ -450,6 +450,10 @@ def _ios_application_impl(ctx):
+     )
+-
+-    if platform_prerequisites.platform.is_device:
++
++    if platform_prerequisites.platform.is_device and codesigning_support.should_sign_bundles(
++        provisioning_profile = provisioning_profile,
++        rule_descriptor = rule_descriptor,
++        features = features,
++    ):
+         processor_partials.append(
+             partials.provisioning_profile_partial(
+                 actions = actions,
+@@ -1431,6 +1435,10 @@ def _ios_extension_impl(ctx):
+     ]
+-
+-    if platform_prerequisites.platform.is_device:
++
++    if platform_prerequisites.platform.is_device and codesigning_support.should_sign_bundles(
++        provisioning_profile = provisioning_profile,
++        rule_descriptor = rule_descriptor,
++        features = features,
++    ):
+         processor_partials.append(
+             partials.provisioning_profile_partial(
+                 actions = actions,

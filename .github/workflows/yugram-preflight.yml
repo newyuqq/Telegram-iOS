@@ -1,0 +1,38 @@
+name: YuGram unsigned preflight
+
+on:
+  push:
+    branches: [yugram]
+    paths:
+      - '.github/workflows/yugram-preflight.yml'
+      - '.github/ci/unsigned-device.patch'
+      - '.github/ci/prepare-unsigned.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode and build tools for this Mac
+        run: bash .github/ci/select-xcode.sh
+
+      - name: Fetch pinned Telegram dependencies
+        run: |
+          git submodule sync --recursive
+          git submodule update --init --recursive --depth=1 --jobs=4
+
+      - name: Analyze the unsigned app and every extension without building an IPA
+        run: |
+          bash .github/ci/prepare-unsigned.sh
+          echo 'build --nobuild' >> .bazelrc
+          python3 -u build-system/Make/Make.py build \
+            --configurationPath=build-system/appstore-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration=release_arm64 --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
