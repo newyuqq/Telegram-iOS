@@ -334,7 +334,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                     } else {
                         displayStatus = false
                     }
-                } else if !item.presentationData.chatBubbleCorners.hasTails {
+                } else if !item.presentationData.chatBubbleCorners.hasTails && item.message.id.namespace != Namespaces.Message.YuGramDeleted {
                     displayStatus = false
                 } else if case let .messageOptions(_, _, info) = item.associatedData.subject, case let .link(link) = info, link.isCentered {
                     displayStatus = false
@@ -1727,7 +1727,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                 let enableCopy = (!item.associatedData.isCopyProtectionEnabled && !item.message.isCopyProtected()) || item.message.id.peerId.isVerificationCodes
                 textSelectionNode.enableCopy = enableCopy
                 
-                var enableQuote = !item.message.text.isEmpty
+                var enableQuote = !item.message.text.isEmpty && item.message.id.namespace != Namespaces.Message.YuGramDeleted
                 var enableOtherActions = true
                 if let subject = item.associatedData.subject, case let .messageOptions(_, _, info) = subject, case .reply = info {
                     enableOtherActions = false

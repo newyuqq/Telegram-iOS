@@ -39,7 +39,7 @@ func _internal_deleteEphemeralReplacements(transaction: Transaction, anchorIds: 
     }
 }
 
-public func _internal_deleteMessages(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId], deleteMedia: Bool = true, manualAddMessageThreadStatsDifference: ((MessageThreadKey, Int, Int) -> Void)? = nil) {
+public func _internal_deleteMessages(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId], deleteMedia: Bool = true, preservingMedia: Set<MediaResourceId> = [], manualAddMessageThreadStatsDifference: ((MessageThreadKey, Int, Int) -> Void)? = nil) {
     var resourceIds: [MediaResourceId] = []
     if deleteMedia {
         for id in ids {
@@ -50,8 +50,9 @@ public func _internal_deleteMessages(transaction: Transaction, mediaBox: MediaBo
             }
         }
     }
-    if !resourceIds.isEmpty {
-        let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
+    let removable = Set(resourceIds).subtracting(preservingMedia)
+    if !removable.isEmpty {
+        let _ = mediaBox.removeCachedResources(Array(removable), force: true).start()
     }
     for id in ids {
         if id.peerId.namespace == Namespaces.Peer.CloudChannel && id.namespace == Namespaces.Message.Cloud {

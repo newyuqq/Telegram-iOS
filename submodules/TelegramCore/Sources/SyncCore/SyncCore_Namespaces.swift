@@ -14,6 +14,8 @@ public struct Namespaces {
         public static let EphemeralAnchored: Int32 = 8
         public static let WelcomeMessageCloud: Int32 = 9
         public static let WelcomeMessageLocal: Int32 = 10
+        // Local history only. Excluded from cloud read states, confirmations and server operations.
+        public static let YuGramDeleted: Int32 = 11
         
         public static let allScheduled: Set<Int32> = Set([Namespaces.Message.ScheduledCloud, Namespaces.Message.ScheduledLocal])
         public static let allQuickReply: Set<Int32> = Set([Namespaces.Message.QuickReplyCloud, Namespaces.Message.QuickReplyLocal])
@@ -27,6 +29,7 @@ public struct Namespaces {
             Namespaces.Message.QuickReplyLocal,
             Namespaces.Message.EphemeralLocal,
             Namespaces.Message.WelcomeMessageLocal,
+            Namespaces.Message.YuGramDeleted,
             Namespaces.Message.EphemeralAnchored
         ]
     }
@@ -220,6 +223,7 @@ public extension LocalMessageTags {
     static let OutgoingDeliveredToServer = LocalMessageTags(rawValue: 1 << 1)
     /// A sent message's sending copy kept for its Cloud id (`DeferredCloudIdMessageAttribute`).
     static let DeferredCloudId = LocalMessageTags(rawValue: 1 << 2)
+    static let yuGramDeleted = LocalMessageTags(rawValue: 1 << 3)
 }
 
 public extension PendingMessageActionType {

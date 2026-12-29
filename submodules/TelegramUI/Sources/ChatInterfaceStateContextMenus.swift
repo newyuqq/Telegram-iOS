@@ -492,6 +492,15 @@ private func ephemeralReplacementContextMenuItems(chatPresentationInterfaceState
 }
 
 func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState: ChatPresentationInterfaceState, context: AccountContext, messages: [EngineRawMessage], controllerInteraction: ChatControllerInteraction?, selectAll: Bool, interfaceInteraction: ChatPanelInterfaceInteraction?, readStats: MessageReadStats? = nil, messageNode: ChatMessageItemView? = nil) -> Signal<ContextController.Items, NoError> {
+    if let message = messages.first, message.id.namespace == Namespaces.Message.YuGramDeleted {
+        let remove = ContextMenuActionItem(text: "Удалить копию", textColor: .destructive, icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor)
+        }, action: { _, dismiss in
+            dismiss(.dismissWithoutContent)
+            let _ = context.engine.messages.removeYuGramDeletedMessages(ids: [message.id]).startStandalone()
+        })
+        return .single(ContextController.Items(content: .list([.action(remove)])))
+    }
     guard let interfaceInteraction = interfaceInteraction, let controllerInteraction = controllerInteraction else {
         return .single(ContextController.Items(content: .list([])))
     }

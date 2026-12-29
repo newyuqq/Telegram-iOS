@@ -279,13 +279,15 @@ func deleteStoredMessagesAsReceivedDeletion(transaction: Transaction, mediaBox: 
         }
     }
 
+    let retained = YuGramDeletedMessages.capture(transaction: transaction, ids: ids)
     if !regularIds.isEmpty {
         var resourceIds: [MediaResourceId] = []
         transaction.deleteMessages(regularIds, forEachMedia: { media in
             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
         })
-        if !resourceIds.isEmpty {
-            let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
+        let removable = Set(resourceIds).subtracting(retained)
+        if !removable.isEmpty {
+            let _ = mediaBox.removeCachedResources(Array(removable), force: true).start()
         }
     }
     if !channelIds.isEmpty {

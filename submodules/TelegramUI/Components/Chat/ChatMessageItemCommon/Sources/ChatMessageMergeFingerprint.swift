@@ -43,6 +43,7 @@ public struct ChatMessageSourceAuthorKey: Equatable {
 /// resolution has to happen pairwise in `chatMessageMerge(upper:lower:)`.
 public struct ChatMessageMergeFingerprint: Equatable {
     let peerId: EnginePeer.Id
+    let isYuGramDeleted: Bool
     let isEphemeral: Bool
     let isWelcomeMessage: Bool
     let rawAuthorId: EnginePeer.Id?
@@ -68,6 +69,7 @@ public struct ChatMessageMergeFingerprint: Equatable {
 
     public init(message: EngineRawMessage, accountPeerId: EnginePeer.Id, bubbleless: Bool = false) {
         self.peerId = message.id.peerId
+        self.isYuGramDeleted = message.id.namespace == Namespaces.Message.YuGramDeleted
         self.isEphemeral = Namespaces.Message.allEphemeral.contains(message.id.namespace) || Namespaces.Message.allWelcomeMessages.contains(message.id.namespace)
         self.isWelcomeMessage = Namespaces.Message.allWelcomeMessages.contains(message.id.namespace)
         self.rawAuthorId = message.author?.id
@@ -280,6 +282,10 @@ public let chatMessageBubblelessRunInterval: Int32 = 10 * 60
 /// header for the run, separate content.
 public func chatMessageBubblelessMerge(upper: ChatMessageMergeFingerprint,
                                        lower: ChatMessageMergeFingerprint) -> ChatMessageMerge {
+    // Each local copy needs its own timestamp header in bubbleless mode.
+    if upper.isYuGramDeleted || lower.isYuGramDeleted {
+        return .none
+    }
     let merge = chatMessageMerge(upper: upper, lower: lower)
     if merge != .none {
         return merge

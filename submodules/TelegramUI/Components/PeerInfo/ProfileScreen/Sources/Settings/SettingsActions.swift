@@ -211,7 +211,21 @@ extension SettingsScreen {
         case .dataAndStorage:
             self.trimPush(dataAndStorageController(context: context))
         case .yuGram:
-            YuGram.showSettings(account: self.context.account.peerId.id._internalGetInt64Value())
+            let _ = (context.engine.messages.yuGramKeepDeletedMessages()
+            |> take(1)
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] enabled in
+                guard self != nil else { return }
+                YuGram.showSettings(
+                    account: context.account.peerId.id._internalGetInt64Value(),
+                    keepDeletedMessages: enabled,
+                    setKeepDeletedMessages: { value in
+                        let _ = context.engine.messages.setYuGramKeepDeletedMessages(value).startStandalone()
+                    },
+                    removeDeletedMessages: {
+                        let _ = context.engine.messages.removeYuGramDeletedMessages(ids: nil).startStandalone()
+                    }
+                )
+            })
         case .appearance:
             self.trimPush(themeSettingsController(context: context))
         case .language:

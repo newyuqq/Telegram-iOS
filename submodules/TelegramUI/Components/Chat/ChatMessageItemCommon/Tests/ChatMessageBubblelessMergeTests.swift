@@ -39,6 +39,15 @@ final class ChatMessageBubblelessMergeTests: XCTestCase {
         XCTAssertEqual(self.merge(roundVideo, text), .semanticallyMerged)
     }
 
+    func testEachDeletedCopyKeepsItsOwnStatusHeader() {
+        let text = makeMessage(stableId: 1, peer: self.group, author: self.userA)
+        let copy = makeMessage(stableId: 2, namespace: Namespaces.Message.YuGramDeleted, peer: self.group, author: self.userA)
+        let otherCopy = makeMessage(stableId: 3, namespace: Namespaces.Message.YuGramDeleted, peer: self.group, author: self.userA)
+        XCTAssertEqual(self.merge(text, copy), .none)
+        XCTAssertEqual(self.merge(copy, text), .none)
+        XCTAssertEqual(self.merge(copy, otherCopy), .none)
+    }
+
     func testTenMinutesApartStartsANewRun() {
         let first = makeMessage(stableId: 1, peer: self.group, author: self.userA, timestamp: 1000, media: [makeRoundVideoFile()])
         let tooLate = makeMessage(stableId: 2, peer: self.group, author: self.userA, timestamp: 1000 + chatMessageBubblelessRunInterval, media: [makeRoundVideoFile()])

@@ -2226,6 +2226,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         if bubbleStyle.isBubbleless && !isAd {
             needsShareButton = false
         }
+        if item.message.id.namespace == Namespaces.Message.YuGramDeleted {
+            needsShareButton = false
+            needsSummarizeButton = false
+        }
 
         var tmpWidth: CGFloat
         if allowFullWidth {

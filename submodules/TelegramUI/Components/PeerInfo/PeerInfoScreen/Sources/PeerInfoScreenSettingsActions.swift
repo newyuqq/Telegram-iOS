@@ -156,7 +156,22 @@ extension PeerInfoScreenNode {
         case .dataAndStorage:
             push(dataAndStorageController(context: self.context))
         case .yuGram:
-            YuGram.showSettings(account: self.context.account.peerId.id._internalGetInt64Value())
+            let context = self.context
+            let _ = (context.engine.messages.yuGramKeepDeletedMessages()
+            |> take(1)
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] enabled in
+                guard self != nil else { return }
+                YuGram.showSettings(
+                    account: context.account.peerId.id._internalGetInt64Value(),
+                    keepDeletedMessages: enabled,
+                    setKeepDeletedMessages: { value in
+                        let _ = context.engine.messages.setYuGramKeepDeletedMessages(value).startStandalone()
+                    },
+                    removeDeletedMessages: {
+                        let _ = context.engine.messages.removeYuGramDeletedMessages(ids: nil).startStandalone()
+                    }
+                )
+            })
         case .appearance:
             push(themeSettingsController(context: self.context))
         case .language:

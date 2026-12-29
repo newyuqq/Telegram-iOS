@@ -1979,13 +1979,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }
             self.openMessageContextMenu(message: EngineMessage(message), selectAll: selectAll, node: node, frame: frame, anyRecognizer: anyRecognizer, location: location)
         }, openMessageReactionContextMenu: { [weak self] message, sourceView, gesture, value in
-            guard let self else {
+            guard let self, message.id.namespace != Namespaces.Message.YuGramDeleted else {
                 return
             }
             
             self.openMessageReactionContextMenu(message: EngineMessage(message), sourceView: sourceView, gesture: gesture, value: value)
         }, updateMessageReaction: { [weak self] initialMessage, reaction, force, sourceView in
-            guard let strongSelf = self else {
+            guard let strongSelf = self, initialMessage.id.namespace != Namespaces.Message.YuGramDeleted else {
                 return
             }
             guard !strongSelf.presentAccountFrozenInfoIfNeeded() else {
@@ -2511,7 +2511,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         clickThroughMessage: { [weak self] view, location in
             self?.chatDisplayNode.dismissInput(view: view, location: location)
         }, toggleMessagesSelection: { [weak self] ids, value in
-            guard let strongSelf = self, strongSelf.isNodeLoaded else {
+            let ids = ids.filter { $0.namespace != Namespaces.Message.YuGramDeleted }
+            guard !ids.isEmpty, let strongSelf = self, strongSelf.isNodeLoaded else {
                 return
             }
             
@@ -3827,7 +3828,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }, updatePresentationState: { [weak self] f in
             self?.updateChatPresentationInterfaceState(animated: true, interactive: true, f)
         }, openMessageShareMenu: { [weak self] id in
-            guard let self else {
+            guard let self, id.namespace != Namespaces.Message.YuGramDeleted else {
                 return
             }
             self.openMessageShareMenu(id: id)
@@ -4024,8 +4025,14 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             })
         }, openSearch: {
         }, setupReply: { [weak self] messageId in
+            guard messageId.namespace != Namespaces.Message.YuGramDeleted else {
+                return
+            }
             self?.interfaceInteraction?.setupReplyMessage(messageId, nil, { _, f in f() })
         }, canSetupReply: { [weak self] message in
+            if message.id.namespace == Namespaces.Message.YuGramDeleted {
+                return .none
+            }
             if Namespaces.Message.allEphemeral.contains(message.id.namespace) {
                 if !message.flags.contains(.Incoming) {
                     return .none

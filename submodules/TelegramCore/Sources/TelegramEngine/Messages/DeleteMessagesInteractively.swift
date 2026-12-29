@@ -108,6 +108,14 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
         }
     }
     
+    // Local snapshots have no server id, including when selected alongside cloud messages.
+    let localCopies = messageIds.filter { $0.messageId.namespace == Namespaces.Message.YuGramDeleted }
+    if !localCopies.isEmpty {
+        YuGramDeletedMessages.remove(ids: localCopies.map(\.messageId), transaction: transaction, mediaBox: postbox.mediaBox)
+        messageIds.removeAll { $0.messageId.namespace == Namespaces.Message.YuGramDeleted }
+        if messageIds.isEmpty { return }
+    }
+
     // A sending copy kept for its Cloud id (`DeferredCloudIds.swift`) is the server's message by that id: the Cloud id is
     // deleted with it, on the server and here, so an answer still carrying it does not bring it back.
     for id in messageIds.map(\.messageId) {

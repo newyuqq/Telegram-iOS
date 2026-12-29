@@ -26,6 +26,25 @@ C1-C9 and D1-D5 as TASK ids (`followups.md` cites them as "follow-up plan C1"), 
 are the follow-up plan's owner decisions; those are not the audit's issue ids. The fixes plan's ids (C2, C3, C11, ...)
 are the audit's.
 
+## YuGram local history and presence
+
+`State/YuGramDeletedMessages.swift` keeps an opt-in preference in each account's Postbox. The notification
+extension reads it from the same database. Received global deletes resolve stored ids before deletion.
+Channel deletes, confirmed absences during history validation and untimed secret-chat deletes also capture
+eligible incoming content in the deleting transaction. Outgoing, timed, ephemeral and service messages are
+excluded. Neither the interactive removal path nor a local history clear creates a copy.
+
+Each copy uses the same peer, numeric id, thread and timestamp in `Namespaces.Message.YuGramDeleted` (11).
+The regular history view includes this local namespace. Global-id lookup, cloud history validation, the
+read-state namespaces and pending sends exclude it. The original deletion still updates counters, thread
+statistics, recent deletions and the state manager's deletion events. Explicit immediate cache eviction
+skips resources referenced by the copies, which remain subject to ordinary cache limits. A local tag indexes
+copies for account-wide cleanup. Single and bulk removal filter by namespace before deleting locally.
+
+`ManagedAccountPresence.swift` sends offline on entering ghost mode and on foreground entry while hidden.
+`ManagedLocalInputActivities.swift` cancels previously visible typing per peer and topic, then suppresses
+typing and recording updates until the switch is turned off. Other sessions retain their own presence.
+
 ## File layout
 
 `Sources/State/` (state sync's files only):

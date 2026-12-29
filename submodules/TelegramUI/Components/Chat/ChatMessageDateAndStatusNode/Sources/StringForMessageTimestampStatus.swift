@@ -258,5 +258,8 @@ public func stringForMessageTimestampStatus(
         }
     }
     
+    if message.id.namespace == Namespaces.Message.YuGramDeleted {
+        return "Удалено · \(dateText)"
+    }
     return dateText
 }

@@ -647,6 +647,9 @@ public final class ChatMessageAccessibilityData {
             value = "\(value). \(item.presentationData.strings.VoiceOver_Chat_ReplyingToMessage(replyValue).string)"
         }
         
+        if item.message.id.namespace == Namespaces.Message.YuGramDeleted {
+            label = "Удалено. \(label)"
+        }
         self.label = label
         self.value = value
         self.hint = hint
@@ -744,12 +747,20 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
     override open func reuse() {
         super.reuse()
         
+        if self.item?.message.id.namespace == Namespaces.Message.YuGramDeleted {
+            self.alpha = 1.0
+        }
         self.item = nil
         self.scrollTiltProvider = nil
         self.frame = CGRect()
     }
     
     open func setupItem(_ item: ChatMessageItem, synchronousLoad: Bool) {
+        if item.message.id.namespace == Namespaces.Message.YuGramDeleted {
+            self.alpha = 0.78
+        } else if self.item?.message.id.namespace == Namespaces.Message.YuGramDeleted {
+            self.alpha = 1.0
+        }
         self.item = item
     }
     

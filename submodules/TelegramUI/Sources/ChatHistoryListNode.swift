@@ -196,6 +196,9 @@ private func maxMessageIndexForEntries(_ view: ChatHistoryView, indexRange: (Int
     }
     for i in (0 ..< view.originalView.entries.count).reversed() {
         let index = view.originalView.entries[i].index
+        if index.id.namespace == Namespaces.Message.YuGramDeleted {
+            continue
+        }
         if let nextLowestIndex = nextLowestIndex {
             if index <= nextLowestIndex {
                 continue
@@ -4435,14 +4438,22 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         var lastMessageId: MessageId?
         if let historyView = (self.listView.opaqueTransactionState as? ChatHistoryTransactionOpaqueState)?.historyView {
             if historyView.originalView.laterId == nil && !historyView.originalView.holeLater {
-                lastMessageId = historyView.originalView.entries.last?.message.id
+                lastMessageId = historyView.originalView.entries.last(where: {
+                    $0.message.id.namespace != Namespaces.Message.YuGramDeleted
+                })?.message.id
             }
         }
         
         var rows: [ChatHistoryVisibleReadRow] = []
         self.forEachVisibleMessageItemNode { itemNode in
             if let item = itemNode.item, let itemFrame = self.listView.itemNodeFrame(itemNode) {
-                rows.append(ChatHistoryVisibleReadRow(frame: itemFrame, messages: item.content.map { $0.0.index }))
+                // A local copy must not displace the newest real row as the read boundary.
+                let indices = item.content.compactMap { entry -> MessageIndex? in
+                    return entry.0.id.namespace == Namespaces.Message.YuGramDeleted ? nil : entry.0.index
+                }
+                if !indices.isEmpty {
+                    rows.append(ChatHistoryVisibleReadRow(frame: itemFrame, messages: indices))
+                }
             }
         }
         if let maxMessage = chatHistoryMaxVisibleReadIndex(rows: rows, topInset: self.insets.top, lastMessageId: lastMessageId, isThread: self.chatLocation.threadId != nil) {
@@ -4460,6 +4471,9 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     }
     
     private func updateMaxVisibleReadIncomingMessageIndex(_ index: MessageIndex) {
+        guard index.id.namespace != Namespaces.Message.YuGramDeleted else {
+            return
+        }
         self.maxVisibleIncomingMessageIndex.set(index)
     }
     

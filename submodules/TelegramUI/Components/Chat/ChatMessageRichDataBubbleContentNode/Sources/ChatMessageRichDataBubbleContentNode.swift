@@ -1191,7 +1191,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
                     } else {
                         displayStatus = false
                     }
-                } else if !item.presentationData.chatBubbleCorners.hasTails {
+                } else if !item.presentationData.chatBubbleCorners.hasTails && item.message.id.namespace != Namespaces.Message.YuGramDeleted {
                     displayStatus = false
                 } else if case let .messageOptions(_, _, info) = item.associatedData.subject, case let .link(link) = info, link.isCentered {
                     displayStatus = false
@@ -2603,7 +2603,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
 
         // As in the text bubble. The controller's `.quote` asks this node for the quote
         // (`currentReplyQuote`): the selection's range is in the adapter's combined text, not the message's.
-        var enableQuote = self.quotablePage != nil
+        var enableQuote = self.quotablePage != nil && messageItem.message.id.namespace != Namespaces.Message.YuGramDeleted
         if !messageItem.controllerInteraction.canSendMessages() && !enableCopy {
             enableQuote = false
         }

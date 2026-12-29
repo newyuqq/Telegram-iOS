@@ -392,7 +392,7 @@ public class ChatMessageInstantVideoItemNode: ChatMessageItemView, ASGestureReco
             }
             
             // Without bubbles there is no share button beside an incoming round video: sharing stays in the menu.
-            if item.bubbleStyle.isBubbleless {
+            if item.bubbleStyle.isBubbleless || item.message.id.namespace == Namespaces.Message.YuGramDeleted {
                 needsShareButton = false
             }
             if let subject = item.associatedData.subject, case .messageOptions = subject {
