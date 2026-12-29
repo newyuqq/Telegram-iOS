@@ -2,6 +2,14 @@ name: YuGram IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac для сборки
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - xcode-27
   push:
     branches: [master]
 
@@ -14,19 +22,15 @@ concurrency:
 
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner == 'xcode-27' && 'xcode-27' || 'macos-26-intel' }}
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Select the pinned Xcode
-        run: |
-          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
-          xcodebuild -version
-          df -h .
+      - name: Select Xcode and build tools for this Mac
+        run: bash .github/ci/select-xcode.sh
 
       - name: Type-check YuGram against the iOS SDK
         run: |
