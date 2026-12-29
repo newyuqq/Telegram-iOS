@@ -1,0 +1,47 @@
+name: Retry unavailable IPA runner
+
+on:
+  workflow_run:
+    workflows: ["YuGram IPA"]
+    branches: [master]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 3 &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      # No checkout or artifact execution. Only requeue the latest master build
+      # if no Mac ever picked it up. Build and test failures require a fix.
+      - name: Check runner assignment before retrying
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          base="repos/$GITHUB_REPOSITORY"
+          run="$base/actions/runs/$RUN_ID"
+          if [[ "$(gh api "$base/commits/master" --jq .sha)" != "$REVISION" ]]; then
+            echo "Superseded by a newer commit"
+            exit 0
+          fi
+          jobs=$(gh api "$run/attempts/$ATTEMPT/jobs")
+          if jq -e '(.jobs | length) == 1 and (.jobs[0] |
+            .name == "build" and .conclusion == "cancelled" and
+            (.runner_name // "") == "" and (.steps | length) == 0)' <<< "$jobs" >/dev/null; then
+            gh api -X POST "$run/rerun"
+          else
+            echo "No automatic retry for this result"
+          fi
