@@ -334,6 +334,11 @@ public final class ShareScreen: ViewControllerComponentContainer {
     private let animateOut = ActionSlot<Action<()>>()
     fileprivate var caption = NSAttributedString(string: "")
 
+    #if compiler(>=6.3) && compiler(<6.4)
+    // Swift 6.3.3 crashes in SIL CopyPropagation on self across super.init at -Osize.
+    // Keep ownership checks enabled and skip optimization only for this initializer.
+    @_optimize(none)
+    #endif
     public init(context: AccountContext, subject: Subject, externalShare: Bool = true, presetText: String? = nil, shareStory: (() -> Void)? = nil, preferredAction: ShareControllerPreferredAction = .default, externalShareSubject: ShareControllerSubject? = nil, shareAsLink: Bool = false, forceTheme: PresentationTheme? = nil, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, externalConfiguration: ShareScreenExternalConfiguration? = nil, mediaParameters: ShareControllerSubject.MediaParameters? = nil, segmentedValues: [ShareScreenSegmentedValue]? = nil, collectibleItemInfo: TelegramCollectibleItemInfo? = nil, forcedActionTitle: String? = nil, showInChat: ((EngineRawMessage) -> Void)? = nil, immediatePeerId: EnginePeer.Id? = nil) {
         self.externalConfiguration = externalConfiguration
         self.context = context
