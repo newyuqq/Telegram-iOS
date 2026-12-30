@@ -23,6 +23,7 @@ jobs:
           sparse-checkout: |
             .github/ci
             build-system/Make
+            submodules/TelegramCallsUI
 
       - name: Create a small independent Bazel workspace on this runner
         run: |
