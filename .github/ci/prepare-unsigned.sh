@@ -11,3 +11,7 @@ git apply .github/ci/unsigned-device.patch
 
 # Make.py still reads the template to populate the app's build metadata.
 printf '\nbuild --//Telegram:disableProvisioningProfiles\nbuild --features=disable_legacy_signing\n' >> .bazelrc
+
+# Make.py captures both streams from its version probe. Download the checked
+# binary first so curl's progress cannot be mistaken for a Bazel version.
+.github/ci/ipa-bazel.py --version
