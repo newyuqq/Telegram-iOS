@@ -22,7 +22,7 @@ jobs:
       contents: read
     steps:
       # No checkout or artifact execution. Only requeue the latest master build
-      # if no Mac ever picked it up. Build and test failures require a fix.
+      # if a stage never got a Mac. Keep completed checkpoints on retry.
       - name: Check runner assignment before retrying
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,10 +38,12 @@ jobs:
             exit 0
           fi
           jobs=$(gh api "$run/attempts/$ATTEMPT/jobs")
-          if jq -e '(.jobs | length) == 1 and (.jobs[0] |
-            .name == "build" and .conclusion == "cancelled" and
-            (.runner_name // "") == "" and (.steps | length) == 0)' <<< "$jobs" >/dev/null; then
-            gh api -X POST "$run/rerun"
+          if jq -e '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] |
+            length == 1 and (.[0] |
+              (.name == "build" or .name == "resume" or .name == "finish") and
+              .conclusion == "cancelled" and (.runner_name // "") == "" and
+              (.steps | length) == 0)' <<< "$jobs" >/dev/null; then
+            gh api -X POST "$run/rerun-failed-jobs"
           else
             echo "No automatic retry for this result"
           fi

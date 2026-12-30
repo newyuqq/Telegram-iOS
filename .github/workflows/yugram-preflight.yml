@@ -7,6 +7,7 @@ on:
       - '.github/workflows/yugram-preflight.yml'
       - '.github/ci/unsigned-device.patch'
       - '.github/ci/prepare-unsigned.sh'
+      - '.github/ci/ipa-bazel.py'
 
 permissions:
   contents: read
@@ -32,7 +33,14 @@ jobs:
         run: |
           bash .github/ci/prepare-unsigned.sh
           echo 'build --nobuild' >> .bazelrc
-          python3 -u build-system/Make/Make.py build \
+          export YUGRAM_DEADLINE=$(( $(date +%s) + 1200 ))
+          python3 -u build-system/Make/Make.py \
+            --bazel="$GITHUB_WORKSPACE/.github/ci/ipa-bazel.py" \
+            --cacheDir="$RUNNER_TEMP/yugram-bazel" build \
             --configurationPath=build-system/appstore-configuration.json \
             --codesigningInformationPath=build-system/fake-codesigning \
             --configuration=release_arm64 --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
+          if grep -qx 'paused=true' "$GITHUB_OUTPUT"; then
+            echo "::error::Preflight did not finish"
+            exit 1
+          fi

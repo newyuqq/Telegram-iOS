@@ -20,11 +20,23 @@ concurrency:
   group: yugram-ipa-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CACHE_PREFIX: yugram-bazel-v1-${{ inputs.runner || 'macos-26-intel' }}-${{ github.sha }}
+
 jobs:
   build:
-    runs-on: ${{ inputs.runner == 'xcode-27' && 'xcode-27' || 'macos-26-intel' }}
+    runs-on: &mac ${{ inputs.runner == 'xcode-27' && 'xcode-27' || 'macos-26-intel' }}
     timeout-minutes: 350
-    steps:
+    outputs:
+      paused: ${{ steps.compile.outputs.paused }}
+    steps: &build-steps
+      - name: Reserve time for saving Bazel outputs
+        run: |
+          # Hand off before the long SyncCore proof check on a cold Intel Mac.
+          minutes=300
+          if [[ "$GITHUB_JOB" == build ]]; then minutes=235; fi
+          echo "YUGRAM_DEADLINE=$(( $(date +%s) + minutes * 60 ))" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -39,6 +51,25 @@ jobs:
           xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios15.0 \
             submodules/Camera/Sources/YuGram*.swift \
             submodules/Camera/CameraLegacy/Sources/YuGramRoundVideoMask.swift
+
+      - name: Restore completed Bazel actions
+        id: restore
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/yugram-bazel
+          key: ${{ env.CACHE_PREFIX }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          restore-keys: |
+            ${{ env.CACHE_PREFIX }}-${{ github.run_id }}-
+            ${{ env.CACHE_PREFIX }}-
+          fail-on-cache-miss: ${{ github.job != 'build' }}
+
+      - name: Verify the restored Bazel cache
+        if: github.job != 'build'
+        run: |
+          if [[ ! -d "$RUNNER_TEMP/yugram-bazel/ac" || ! -d "$RUNNER_TEMP/yugram-bazel/cas" ]]; then
+            echo "::error::Cannot resume without a valid Bazel cache"
+            exit 1
+          fi
 
       - name: Fetch pinned Telegram dependencies
         run: |
@@ -59,17 +90,57 @@ jobs:
                   raise SystemExit("Set both TELEGRAM_API_ID and TELEGRAM_API_HASH.")
               config.update(api_id=app_id, api_hash=app_hash)
           else:
-              print("::warning::Test build with upstream CI configuration. Supply your own API credentials for use.")
+              print("::notice::Test build using upstream CI settings. For personal use configure TELEGRAM_API_ID and TELEGRAM_API_HASH.")
           (pathlib.Path(os.environ['RUNNER_TEMP']) / 'config.json').write_text(json.dumps(config))
           PY
 
       - name: Compile unsigned YuGram for iPhone and iPad
+        id: compile
         run: |
           bash .github/ci/prepare-unsigned.sh
-          python3 -u build-system/Make/Make.py build \
+          python3 -u build-system/Make/Make.py \
+            --bazel="$GITHUB_WORKSPACE/.github/ci/ipa-bazel.py" \
+            --cacheDir="$RUNNER_TEMP/yugram-bazel" build \
             --configurationPath="$RUNNER_TEMP/config.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
             --configuration=release_arm64 --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
+
+      - name: Save completed Bazel actions
+        if: steps.compile.outputs.paused == 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/yugram-bazel
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+
+      # The cache action can report upload failures as warnings.
+      - name: Confirm the checkpoint is available
+        if: steps.compile.outputs.paused == 'true'
+        id: saved
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/yugram-bazel
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+          lookup-only: true
+          fail-on-cache-miss: true
+
+      - name: Check handoff to the next Mac
+        if: steps.compile.outputs.paused == 'true'
+        env:
+          STORED: ${{ steps.saved.outputs.cache-hit }}
+        run: |
+          if [[ "$STORED" != true ]]; then
+            echo "::error::GitHub did not save this Bazel checkpoint"
+            exit 1
+          fi
+          if [[ "$GITHUB_JOB" == finish ]]; then
+            echo "::error::Build still incomplete. Use Re-run failed jobs to resume the saved checkpoint."
+            exit 1
+          fi
+          echo "Completed Bazel actions saved. The next Mac will resume automatically." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate the unsigned IPA
+        if: steps.compile.outputs.paused != 'true'
+        run: |
           cp bazel-bin/Telegram/Telegram.ipa "$RUNNER_TEMP/YuGram.ipa"
           unzip -tq "$RUNNER_TEMP/YuGram.ipa"
           unzip -Z1 "$RUNNER_TEMP/YuGram.ipa" > "$RUNNER_TEMP/ipa-files.txt"
@@ -81,9 +152,27 @@ jobs:
           test "$(plutil -extract CFBundleDisplayName raw "$RUNNER_TEMP/app.plist")" = YuGram
           shasum -a 256 "$RUNNER_TEMP/YuGram.ipa"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload YuGram.ipa
+        if: steps.compile.outputs.paused != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ runner.temp }}/YuGram.ipa
           archive: false
           if-no-files-found: error
           retention-days: 7
+
+  resume:
+    needs: build
+    if: needs.build.outputs.paused == 'true'
+    runs-on: *mac
+    timeout-minutes: 350
+    outputs:
+      paused: ${{ steps.compile.outputs.paused }}
+    steps: *build-steps
+
+  finish:
+    needs: resume
+    if: needs.resume.outputs.paused == 'true'
+    runs-on: *mac
+    timeout-minutes: 350
+    steps: *build-steps
