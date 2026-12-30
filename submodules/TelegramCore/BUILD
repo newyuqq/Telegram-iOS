@@ -1,4 +1,5 @@
 load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
+load("@build_configuration//:variables.bzl", "telegram_enable_icloud")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
 
@@ -15,7 +16,7 @@ swift_library(
         "-warnings-as-errors",
         "-DTELEGRAM_NEWS_FEED_API",
         "-DTELEGRAM_BOT_PROFILE_WIDGET_API",
-    ],
+    ] + ([] if telegram_enable_icloud else ["-DTELEGRAM_DISABLE_ICLOUD"]),
     deps = [
         "//submodules/TelegramCore/SyncCore:LeanSyncCoreC",
         "//submodules/TelegramApi:TelegramApi",
