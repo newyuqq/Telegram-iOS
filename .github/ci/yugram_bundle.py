@@ -13,7 +13,8 @@ BUNDLE_ID = "com.newyuqq.yugram"
 def configure():
     config = json.loads(pathlib.Path('build-system/appstore-configuration.json').read_text())
     app_id, app_hash = os.getenv('API_ID', ''), os.getenv('API_HASH', '')
-    config['bundle_id'] = BUNDLE_ID
+    # A personal signing profile may not provision either Apple service.
+    config.update(bundle_id=BUNDLE_ID, enable_siri=False, enable_icloud=False)
     if app_id or app_hash:
         if not (re.fullmatch(r'[1-9][0-9]{0,9}', app_id) and re.fullmatch('[0-9a-fA-F]{32}', app_hash)):
             raise SystemExit("Set both TELEGRAM_API_ID and TELEGRAM_API_HASH.")

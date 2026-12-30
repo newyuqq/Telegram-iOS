@@ -9,6 +9,9 @@ on:
       - '.github/ci/prepare-unsigned.sh'
       - '.github/ci/ipa-bazel.py'
       - '.github/ci/yugram_bundle.py'
+      - 'submodules/TelegramCore/BUILD'
+      - 'submodules/TelegramCore/Sources/Authorization.swift'
+      - 'submodules/TelegramUI/Sources/AppDelegate.swift'
 
 permissions:
   contents: read
@@ -24,6 +27,12 @@ jobs:
 
       - name: Select Xcode and build tools for this Mac
         run: bash .github/ci/select-xcode.sh
+
+      - name: Parse iPhone login and permission code without iCloud
+        run: |
+          xcrun --sdk iphoneos swiftc -frontend -parse -swift-version 5 -target arm64-apple-ios15.0 \
+            -DTELEGRAM_DISABLE_ICLOUD submodules/TelegramCore/Sources/Authorization.swift \
+            submodules/TelegramUI/Sources/AppDelegate.swift
 
       - name: Fetch pinned Telegram dependencies
         run: |
@@ -46,3 +55,6 @@ jobs:
             echo "::error::Preflight did not finish"
             exit 1
           fi
+          variables=build-input/configuration-repository/variables.bzl
+          grep -Fx 'telegram_enable_siri = False' "$variables"
+          grep -Fx 'telegram_enable_icloud = False' "$variables"

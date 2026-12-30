@@ -959,7 +959,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }
             })
         }, requestSiriAuthorization: { completion in
-            if #available(iOS 10, *) {
+            if #available(iOS 10, *), buildConfig.isSiriEnabled {
                 INPreferences.requestSiriAuthorization { status in
                     if case .authorized = status {
                         completion(true)
@@ -1542,7 +1542,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     }
                     self.registerForNotifications(context: context.context, authorize: authorizeNotifications)
                     
-                    self.resetIntentsIfNeeded(context: context.context)
+                    if buildConfig.isSiriEnabled {
+                        self.resetIntentsIfNeeded(context: context.context)
+                    }
                     self.crashReportPromptDisposable.set(setupCrashReportPrompt(context: context.context, isInternalBuild: buildConfig.isInternalBuild, navigationController: context.rootController, present: { [weak appDelegate = self, weak applicationContext = context] controller in
                         guard let appDelegate, let applicationContext, appDelegate.contextValue === applicationContext else { return }
                         appDelegate.mainWindow.present(controller, on: .root)
