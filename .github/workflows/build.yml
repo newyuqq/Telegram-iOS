@@ -83,19 +83,7 @@ jobs:
         env:
           API_ID: ${{ secrets.TELEGRAM_API_ID }}
           API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-        run: |
-          python3 - <<'PY'
-          import json, os, pathlib, re
-          config = json.loads(pathlib.Path('build-system/appstore-configuration.json').read_text())
-          app_id, app_hash = os.environ['API_ID'], os.environ['API_HASH']
-          if app_id or app_hash:
-              if not (re.fullmatch(r'[1-9][0-9]{0,9}', app_id) and re.fullmatch('[0-9a-fA-F]{32}', app_hash)):
-                  raise SystemExit("Set both TELEGRAM_API_ID and TELEGRAM_API_HASH.")
-              config.update(api_id=app_id, api_hash=app_hash)
-          else:
-              print("::notice::Test build using upstream CI settings. For personal use configure TELEGRAM_API_ID and TELEGRAM_API_HASH.")
-          (pathlib.Path(os.environ['RUNNER_TEMP']) / 'config.json').write_text(json.dumps(config))
-          PY
+        run: python3 .github/ci/yugram_bundle.py
 
       - name: Compile unsigned YuGram for iPhone and iPad
         id: compile
@@ -105,7 +93,7 @@ jobs:
             --bazel="$GITHUB_WORKSPACE/.github/ci/ipa-bazel.py" \
             --cacheDir="$RUNNER_TEMP/yugram-bazel" build \
             --configurationPath="$RUNNER_TEMP/config.json" \
-            --codesigningInformationPath=build-system/fake-codesigning \
+            --xcodeManagedCodesigning \
             --configuration=release_arm64 --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
 
       # Preserve successful actions even when a later compile fails. The build
@@ -155,6 +143,7 @@ jobs:
           fi
           unzip -p "$RUNNER_TEMP/YuGram.ipa" 'Payload/Telegram.app/Info.plist' > "$RUNNER_TEMP/app.plist"
           test "$(plutil -extract CFBundleDisplayName raw "$RUNNER_TEMP/app.plist")" = YuGram
+          python3 .github/ci/yugram_bundle.py "$RUNNER_TEMP/YuGram.ipa"
           shasum -a 256 "$RUNNER_TEMP/YuGram.ipa"
 
       - name: Upload YuGram.ipa
