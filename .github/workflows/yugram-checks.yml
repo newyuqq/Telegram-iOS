@@ -49,6 +49,10 @@ jobs:
           env = BuildEnvironment(root, bazel, override_bazel_version=False, override_xcode_version=False)
           print(f"Verified Bazel {env.bazel_version} and Xcode {env.xcode_version}")
           PY
+      - name: Test the IPA deadline and Bazel version probe
+        run: |
+          python3 .github/ci/test_ipa_deadline.py
+          .github/ci/ipa-bazel.py --version
       - name: Parse the SDK compatibility paths for iPhone
         run: |
           xcrun --sdk iphoneos swiftc -frontend -parse -swift-version 5 -target arm64-apple-ios15.0 \
