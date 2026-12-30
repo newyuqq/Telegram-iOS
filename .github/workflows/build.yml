@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CACHE_PREFIX: yugram-bazel-v1-${{ inputs.runner || 'macos-26-intel' }}-${{ github.sha }}
+  CACHE_PREFIX: yugram-bazel-v1-${{ inputs.runner || 'macos-26-intel' }}
 
 jobs:
   build:
@@ -57,10 +57,13 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/yugram-bazel
-          key: ${{ env.CACHE_PREFIX }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          key: ${{ env.CACHE_PREFIX }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          # A new revision can reuse content-addressed Bazel actions from the same
+          # Mac type. A continuation must restore a checkpoint of this revision.
           restore-keys: |
-            ${{ env.CACHE_PREFIX }}-${{ github.run_id }}-
-            ${{ env.CACHE_PREFIX }}-
+            ${{ env.CACHE_PREFIX }}-${{ github.sha }}-${{ github.run_id }}-
+            ${{ env.CACHE_PREFIX }}-${{ github.sha }}-
+            ${{ github.job == 'build' && format('{0}-', env.CACHE_PREFIX) || '' }}
           fail-on-cache-miss: ${{ github.job != 'build' }}
 
       - name: Verify the restored Bazel cache
@@ -105,8 +108,10 @@ jobs:
             --codesigningInformationPath=build-system/fake-codesigning \
             --configuration=release_arm64 --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
 
+      # Preserve successful actions even when a later compile fails. The build
+      # still fails, and only a planned pause can schedule the next stage.
       - name: Save completed Bazel actions
-        if: steps.compile.outputs.paused == 'true'
+        if: ${{ !cancelled() && (steps.compile.outputs.paused == 'true' || steps.compile.outcome == 'failure') }}
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/yugram-bazel
