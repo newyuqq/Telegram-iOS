@@ -1,0 +1,53 @@
+name: YuGram launch diagnostics
+on:
+  push:
+    branches: [yugram-diagnostic]
+    paths:
+      - 'YuGramDiagnostics/**'
+      - '.github/workflows/yugram-diagnostic.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  launcher:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            YuGramDiagnostics
+            Telegram/Telegram-iOS
+      - name: Test local launch records and compile for iPhone
+        run: |
+          set -euo pipefail
+          xcrun --sdk macosx clang -fobjc-arc -Wall -Werror YuGramDiagnostics/TraceTests.m -framework Foundation -o "$RUNNER_TEMP/test"
+          "$RUNNER_TEMP/test"
+          xcrun --sdk iphoneos clang -target arm64-apple-ios15.0 -Os -Wall -Werror -fobjc-arc -c YuGramDiagnostics/{Trace,Startup}.m
+          xcrun --sdk iphoneos swiftc -target arm64-apple-ios15.0 -O -parse-as-library -module-name Lib -emit-object Telegram/Telegram-iOS/Application.swift -o Application.o
+      - name: Link only the diagnostic launcher against the verified frameworks from YuGram 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18277480370/zip" > "$RUNNER_TEMP/old.ipa"
+          echo "1c70baf1f2d75ba671c6cd25c78ad475ea08081f24b6de683fb2d04df9fc5cf5  $RUNNER_TEMP/old.ipa" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/old.ipa" 'Payload/Telegram.app/Frameworks/*' -d "$RUNNER_TEMP"
+          xcrun --sdk iphoneos swiftc -target arm64-apple-ios15.0 Startup.o Trace.o Application.o \
+            -Xlinker -headerpad -Xlinker 0x200 \
+            -Xlinker -rpath -Xlinker @executable_path/Frameworks \
+            -F "$RUNNER_TEMP/Payload/Telegram.app/Frameworks" -framework UIKit -framework Foundation \
+            -framework MtProtoKitFramework -framework SwiftSignalKitFramework -framework PostboxFramework \
+            -framework TelegramCoreFramework -framework WidgetRuntimeFramework -framework TelegramUIFramework \
+            -o "$RUNNER_TEMP/Telegram"
+          xcrun otool -L "$RUNNER_TEMP/Telegram"
+          xcrun lipo "$RUNNER_TEMP/Telegram" -verify_arch arm64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: ${{ runner.temp }}/Telegram
+          name: YuGram-Launcher
+          retention-days: 2
+          if-no-files-found: error
