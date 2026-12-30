@@ -7,8 +7,8 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: macos-26-intel
-    timeout-minutes: 23
+    runs-on: macos-15-intel
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -16,13 +16,14 @@ jobs:
           sparse-checkout: |
             submodules/YuGramKit
             Telegram/Telegram-iOS/Icons.xcassets/YuGramIcon.imageset
-      - name: Launch the offline settings screen on a fresh simulator
+      - name: Compile the settings test with Xcode 16.4
         run: |
           set -euo pipefail
-          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
           xcrun simctl list runtimes
-          runtime=$(xcrun simctl list runtimes -j | python3 -c 'import sys,json; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and "iOS-26-" in r["identifier"]][-1])')
+          runtime=$(xcrun simctl list runtimes -j | python3 -c 'import sys,json; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and "iOS-18-5" in r["identifier"]][-1])')
           device=$(xcrun simctl create YuGramCheck com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
+          echo "device=$device" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/Preview.app"
           cp Telegram/Telegram-iOS/Icons.xcassets/YuGramIcon.imageset/*.png "$RUNNER_TEMP/Preview.app/"
           cp submodules/YuGramKit/Sources/*.swift "$RUNNER_TEMP/"
@@ -75,11 +76,20 @@ jobs:
               plistlib.dump(dict(CFBundleIdentifier="org.yugram.check",CFBundleExecutable="Preview",CFBundleName="Preview",CFBundlePackageType="APPL",CFBundleVersion="1",CFBundleShortVersionString="1.0",UILaunchScreen={},UIDeviceFamily=[1],MinimumOSVersion="15.0"),f)
           PY
           echo "Compiling test target"
-          xcrun --sdk iphonesimulator swiftc -whole-module-optimization -target "$(uname -m)"-apple-ios15.0-simulator -swift-version 5 *.swift -o Preview.app/Preview
+          xcrun --sdk iphonesimulator swiftc -j 2 -target "$(uname -m)"-apple-ios15.0-simulator -swift-version 5 *.swift -o Preview.app/Preview
+      - name: Start offline test simulator
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
           echo "Starting simulator"
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" Preview.app
+      - name: Verify controls and record the settings test only
+        timeout-minutes: 3
+        run: |
+          cd "$RUNNER_TEMP"
           python3 - "$device" <<'PY'
           from subprocess import Popen,check_output,run,TimeoutExpired
           from pathlib import Path
@@ -96,7 +106,9 @@ jobs:
                   time.sleep(1)
               for file in sorted(frames.glob("*.jpg")):
                   print(file.stem+" screenshot",flush=True)
-                  print("YUFRAME"+base64.b64encode(file.read_bytes()).decode(),flush=True)
+                  data=base64.b64encode(file.read_bytes()).decode()
+                  for i in range(0,len(data),3800):
+                      print("YUFRAME-"+file.stem+"="+data[i:i+3800],flush=True)
               assert (frames/"checked").exists()
           finally:
               proc.send_signal(signal.SIGINT)
@@ -117,4 +129,4 @@ jobs:
               print("YUFRAME" + data.base64EncodedString())
           }
           SWIFT
-          if test -s capture.mov; then xcrun swift frames.swift; fi
+          if test -s capture.mov; then xcrun swift frames.swift || echo "Use native settings snapshots"; fi
