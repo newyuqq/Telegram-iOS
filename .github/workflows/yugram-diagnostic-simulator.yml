@@ -1,0 +1,87 @@
+name: YuGram diagnostic screen test
+on:
+  push:
+    branches: [yugram-diagnostic]
+    paths:
+      - 'Tests/YuGramDiagnosticSimulator/**'
+      - '.github/workflows/yugram-diagnostic-simulator.yml'
+permissions:
+  contents: read
+jobs:
+  relaunch:
+    runs-on: macos-26-intel
+    timeout-minutes: 22
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      APP: org.yugram.launch.fixture
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            YuGramDiagnostics
+            Tests/YuGramDiagnosticSimulator
+            Telegram/Telegram-iOS
+      - name: Build a simulator-only fixture using the diagnostic entry point
+        run: |
+          set -euo pipefail
+          runtime=$(xcrun simctl list runtimes -j | python3 -c 'import sys,json; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and "iOS-" in r["identifier"]][-1])')
+          device=$(xcrun simctl create LaunchCheck com.apple.CoreSimulator.SimDeviceType.iPhone-15 "$runtime")
+          echo "device=$device" >> "$GITHUB_ENV"
+          echo "$runtime"
+          xcrun simctl boot "$device"
+          mkdir Fixture.app
+          python3 - <<'PY'
+          import os, plistlib
+          with open("Fixture.app/Info.plist", "wb") as f:
+              plistlib.dump(dict(CFBundleIdentifier=os.environ["APP"], CFBundleExecutable="Fixture",
+                  CFBundleName="Fixture", CFBundlePackageType="APPL", CFBundleShortVersionString="1.0",
+                  CFBundleVersion="1", MinimumOSVersion="15.0", UIDeviceFamily=[1], UILaunchScreen={},
+                  UIApplicationSceneManifest=dict(UIApplicationSupportsMultipleScenes=False,
+                  UISceneConfigurations=dict(UIWindowSceneSessionRoleApplication=[dict(
+                  UISceneDelegateClassName="SceneDelegate", UISceneConfigurationName="Default Configuration")]))), f)
+          PY
+          target="$(uname -m)-apple-ios15.0-simulator"
+          xcrun --sdk iphonesimulator clang -target "$target" -fobjc-arc -c YuGramDiagnostics/{Trace,Startup}.m Tests/YuGramDiagnosticSimulator/Fixture.m
+          xcrun --sdk iphonesimulator swiftc -target "$target" -parse-as-library -module-name Lib \
+            Telegram/Telegram-iOS/Application.swift Trace.o Startup.o Fixture.o -framework UIKit -o Fixture.app/Fixture
+      - name: Boot isolated iPhone simulator and install the fixture
+        run: |
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" Fixture.app
+      - name: Verify termination and relaunch into the local report
+        run: |
+          set -euo pipefail
+          mkdir frames
+          dir="$(xcrun simctl get_app_container "$device" "$APP" data)/Library/Caches"
+          trace="$dir/YuGram-D1.launch"
+          xcrun simctl launch "$device" "$APP"
+          for n in {1..90}; do
+            if [[ -f "$trace" ]] && python3 - "$trace" <<'PY'
+          import struct, sys
+          records = list(struct.iter_unpack('<8I', open(sys.argv[1], 'rb').read()))
+          sys.exit(0 if (3,6) in [r[:2] for r in records] else 1)
+          PY
+            then break; fi
+            sleep 2
+          done
+          python3 - "$trace" <<'PY'
+          import struct, sys
+          stages = [r[:2] for r in struct.iter_unpack('<8I', open(sys.argv[1], 'rb').read())]
+          print(stages)
+          assert (3,6) in stages
+          PY
+          sleep 3
+          xcrun simctl launch "$device" "$APP"
+          for n in {1..60}; do test ! -f "$trace" && break; sleep 2; done
+          for n in 1 2; do
+            sleep 3
+            xcrun simctl io "$device" screenshot "frames/report-$n.png"
+          done
+          test ! -f "$trace"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Diagnostic-screen
+          path: frames/
+          retention-days: 1
