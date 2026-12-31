@@ -13,17 +13,17 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.run_attempt < 3 &&
-      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
       actions: write
+      checks: read
       contents: read
     steps:
-      # No checkout or artifact execution. Only requeue the latest master build
-      # if a stage never got a Mac. Keep completed checkpoints on retry.
-      - name: Check runner assignment before retrying
+      # No checkout, artifact execution or retry on compiler errors.
+      - name: Retry only an unavailable or disconnected Mac
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
@@ -33,17 +33,26 @@ jobs:
           set -euo pipefail
           base="repos/$GITHUB_REPOSITORY"
           run="$base/actions/runs/$RUN_ID"
-          if [[ "$(gh api "$base/commits/master" --jq .sha)" != "$REVISION" ]]; then
-            echo "Superseded by a newer commit"
+          jobs=$(gh api "$run/attempts/$ATTEMPT/jobs")
+          failed=$(jq -c '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] |
+            if length == 1 then .[0] else empty end |
+            select(.name == "build" or .name == "resume" or .name == "finish")' <<< "$jobs")
+          if [[ -z "$failed" ]]; then exit 0; fi
+          if jq -e '.conclusion == "cancelled" and (.runner_name // "") == "" and
+            (.steps | length) == 0' <<< "$failed" >/dev/null; then
+            echo "No runner assigned"
+          elif [[ "$ATTEMPT" == 1 && "$(jq -r .conclusion <<< "$failed")" == failure ]]; then
+            job_id=$(jq -r .id <<< "$failed")
+            annotations=$(gh api "$base/check-runs/$job_id/annotations")
+            if ! jq -e 'any(.[]; .message | startswith("The hosted runner lost communication with the server."))' <<< "$annotations" >/dev/null; then
+              echo "No runner disconnect. Leave build errors for inspection."
+              exit 0
+            fi
+          else
             exit 0
           fi
-          jobs=$(gh api "$run/attempts/$ATTEMPT/jobs")
-          if jq -e '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] |
-            length == 1 and (.[0] |
-              (.name == "build" or .name == "resume" or .name == "finish") and
-              .conclusion == "cancelled" and (.runner_name // "") == "" and
-              (.steps | length) == 0)' <<< "$jobs" >/dev/null; then
+          # Do not displace a newer or manually restarted build on the same SHA.
+          latest=$(gh api "$base/actions/workflows/build.yml/runs?branch=master&per_page=1"             --jq '.workflow_runs[0] | "\(.id):\(.run_attempt):\(.conclusion)"')
+          if [[ "$latest" == "$RUN_ID:$ATTEMPT:failure" && "$(gh api "$base/commits/master" --jq .sha)" == "$REVISION" ]]; then
             gh api -X POST "$run/rerun-failed-jobs"
-          else
-            echo "No automatic retry for this result"
           fi

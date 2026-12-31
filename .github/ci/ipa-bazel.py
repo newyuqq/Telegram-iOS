@@ -38,7 +38,10 @@ def main():
 
     # Override Make.py's async uploads so completed results reach disk before SIGINT.
     deadline = int(os.environ["YUGRAM_DEADLINE"])
-    if run_build([bazel, *args, "--noremote_cache_async"], deadline - time.time()):
+    # Leave capacity for the runner and Xcode on a shared hosted Mac.
+    jobs = min(3, max(1, (os.cpu_count() or 2) - 1))
+    command = [bazel, *args, "--noremote_cache_async", f"--jobs={jobs}"]
+    if run_build(command, deadline - time.time()):
         cache = Path(os.environ["RUNNER_TEMP"]) / "yugram-bazel"
         entries = sum(1 for p in (cache / "ac").rglob("*") if p.is_file())
         if not entries:
