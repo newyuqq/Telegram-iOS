@@ -1,3 +1,4 @@
+import YuGramKit
 import Foundation
 import UIKit
 import Display
@@ -51,6 +52,7 @@ public final class GiftStoreContentComponent: Component {
     let gift: StarGift.Gift
     let isPlain: Bool
     let confirmPurchaseImmediately: Bool
+    let localMarket: Bool
     let starsTopUpOptions: Signal<[StarsTopUpOption]?, NoError>?
     let scrollToTop: () -> Void
     let controller: () -> ViewController?
@@ -70,6 +72,7 @@ public final class GiftStoreContentComponent: Component {
         gift: StarGift.Gift,
         isPlain: Bool,
         confirmPurchaseImmediately: Bool,
+        localMarket: Bool = false,
         starsTopUpOptions: Signal<[StarsTopUpOption]?, NoError>?,
         scrollToTop: @escaping () -> Void,
         controller: @escaping () -> ViewController?,
@@ -88,6 +91,7 @@ public final class GiftStoreContentComponent: Component {
         self.gift = gift
         self.isPlain = isPlain
         self.confirmPurchaseImmediately = confirmPurchaseImmediately
+        self.localMarket = localMarket && !confirmPurchaseImmediately
         self.starsTopUpOptions = starsTopUpOptions
         self.scrollToTop = scrollToTop
         self.controller = controller
@@ -110,7 +114,7 @@ public final class GiftStoreContentComponent: Component {
         if lhs.statusBarHeight != rhs.statusBarHeight {
             return false
         }
-        if lhs.navigationHeight != rhs.navigationHeight {
+        if lhs.navigationHeight != rhs.navigationHeight || lhs.localMarket != rhs.localMarket {
             return false
         }
         return true
@@ -169,6 +173,25 @@ public final class GiftStoreContentComponent: Component {
             return false
         }
         
+        private func showLocalListing(_ gift: StarGift.UniqueGift, context: AccountContext) {
+            let stars = gift.resellAmounts?.first(where: { $0.currency == .stars })?.amount
+            let gram = gift.resellAmounts?.first(where: { $0.currency == .ton })?.amount
+            let names: [String] = gift.attributes.compactMap { attribute in
+                switch attribute {
+                case let .model(name, _, _, _), let .pattern(name, _, _), let .backdrop(name, _, _, _, _, _, _):
+                    return name
+                case .originalInfo:
+                    return nil
+                }
+            }
+            let item = YuGramListing(id: gift.id, title: gift.title, number: gift.number,
+                                     attributes: names, stars: stars?.value, nanos: stars?.nanos ?? 0,
+                                     nanograms: gram?.value)
+            YuGram.showListing(account: context.account.peerId.id._internalGetInt64Value(),
+                               item: item, media: YuGramGiftArtwork.encode(gift),
+                               artwork: YuGramGiftArtwork.renderer(context: context))
+        }
+
         private var currentBounds: CGRect?
         private var contentHeight: CGFloat = 0.0
         public func updateScrolling(bounds: CGRect, interactive: Bool = false, transition: ComponentTransition) {
@@ -269,6 +292,14 @@ public final class GiftStoreContentComponent: Component {
                                     effectAlignment: .center,
                                     action: { [weak self] in
                                         guard let self, let component = self.component else {
+                                            return
+                                        }
+                                        // A local tap never presents a Telegram payment form or calls the real completion.
+                                        if component.localMarket {
+                                            let current = self.effectiveGifts?.first(where: { $0.id == uniqueGift.slug })
+                                            if case let .unique(listing)? = current {
+                                                self.showLocalListing(listing, context: component.context)
+                                            }
                                             return
                                         }
                                         if component.confirmPurchaseImmediately, let starsTopUpOptions = component.starsTopUpOptions {
@@ -1277,6 +1308,7 @@ final class GiftStoreScreenComponent: Component {
         
         private let edgeEffectView: EdgeEffectView
         
+        private let marketBar = YuGramMarketBar(frame: .zero)
         private let balance = ComponentView<Empty>()
         private let balanceBackgroundView: GlassContextExtractableContainer
         
@@ -1320,6 +1352,13 @@ final class GiftStoreScreenComponent: Component {
             self.addSubview(self.scrollView)
             
             self.addSubview(self.edgeEffectView)
+            self.addSubview(self.marketBar)
+            self.marketBar.changed = { [weak self] in self?.state?.updated() }
+            self.marketBar.openCollection = { [weak self] in
+                guard let context = self?.component?.context else { return }
+                YuGram.showCollection(account: context.account.peerId.id._internalGetInt64Value(),
+                                       artwork: YuGramGiftArtwork.renderer(context: context))
+            }
         }
         
         required init?(coder: NSCoder) {
@@ -1470,6 +1509,17 @@ final class GiftStoreScreenComponent: Component {
                 topPanelHeight = environment.navigationHeight
             }
             
+            let marketInset = YuGramMarketBar.height
+            let localMarket = self.marketBar.isLocal
+            self.marketBar.tintColor = theme.list.itemAccentColor
+            self.marketBar.overrideUserInterfaceStyle = theme.overallDarkAppearance ? .dark : .light
+            transition.setFrame(view: self.marketBar, frame: CGRect(
+                x: 16 + environment.safeInsets.left, y: topPanelHeight,
+                width: max(0, availableSize.width - 32 - environment.safeInsets.left - environment.safeInsets.right),
+                height: marketInset
+            ))
+            self.balanceBackgroundView.isHidden = localMarket
+            topPanelHeight += marketInset
             let edgeEffectHeight: CGFloat = topPanelHeight + 8.0
             let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: availableSize.width, height: edgeEffectHeight))
             transition.setFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
@@ -1543,12 +1593,13 @@ final class GiftStoreScreenComponent: Component {
                         dateTimeFormat: environment.dateTimeFormat,
                         safeInsets: environment.safeInsets,
                         statusBarHeight: environment.statusBarHeight,
-                        navigationHeight: environment.navigationHeight,
+                        navigationHeight: environment.navigationHeight + marketInset,
                         overNavigationContainer: component.overNavigationContainer,
                         peerId: component.peerId,
                         gift: component.gift,
                         isPlain: false,
                         confirmPurchaseImmediately: false,
+                        localMarket: localMarket,
                         starsTopUpOptions: nil,
                         scrollToTop: { [weak self] in
                             self?.scrollToTop()
@@ -1587,7 +1638,7 @@ final class GiftStoreScreenComponent: Component {
             let subtitleSize = self.subtitle.update(
                 transition: transition,
                 component: AnyComponent(BalancedTextComponent(
-                    text: .plain(NSAttributedString(string: effectiveCount == 0 ? environment.strings.Gift_Store_ForResaleNoResults :  environment.strings.Gift_Store_ForResale(effectiveCount), font: Font.regular(13.0), textColor: theme.rootController.navigationBar.secondaryTextColor)),
+                    text: .plain(NSAttributedString(string: localMarket ? "YuGram · Только для себя" : (effectiveCount == 0 ? environment.strings.Gift_Store_ForResaleNoResults : environment.strings.Gift_Store_ForResale(effectiveCount)), font: Font.regular(13.0), textColor: theme.rootController.navigationBar.secondaryTextColor)),
                     horizontalAlignment: .center,
                     maximumNumberOfLines: 1
                 )),

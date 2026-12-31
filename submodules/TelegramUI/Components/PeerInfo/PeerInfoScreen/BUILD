@@ -11,6 +11,7 @@ swift_library(
     ],
     deps = [
         "//submodules/YuGramKit",
+        "//submodules/TelegramUI/Components/Gifts/GiftItemComponent",
         "//submodules/UrlWhitelist",
         "//submodules/TelegramUI/Components/NavigationBarNode",
         "//submodules/TelegramUI/Components/NavigationBarComponent",

@@ -1,3 +1,4 @@
+import GiftItemComponent
 import YuGramKit
 import Foundation
 import UIKit
@@ -187,7 +188,13 @@ func infoItems(
                 id: row.key, label: row.title, text: row.value, textColor: .accent,
                 textBehavior: .multiLine(maxLines: 8, enabledEntities: []),
                 icon: row.icon.map { .yuGram($0) },
-                action: { _, _ in YuGram.copyID(row.value) },
+                action: { _, _ in
+                    if row.key == "yugram.gifts" {
+                        YuGram.showCollection(account: user.id.id._internalGetInt64Value(), artwork: YuGramGiftArtwork.renderer(context: context))
+                    } else {
+                        YuGram.copyID(row.value)
+                    }
+                },
                 requestLayout: { interaction.requestLayout($0) }
             ))
         }

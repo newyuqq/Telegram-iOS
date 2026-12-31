@@ -1,6 +1,7 @@
 name: YuGram unsigned preflight
 
 on:
+  workflow_dispatch:
   push:
     branches: [yugram]
     paths:
@@ -9,6 +10,10 @@ on:
       - '.github/ci/prepare-unsigned.sh'
       - '.github/ci/ipa-bazel.py'
       - '.github/ci/yugram_bundle.py'
+      - 'submodules/TelegramUI/Components/Gifts/GiftStoreScreen/BUILD'
+      - 'submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/YuGramGiftArtwork.swift'
+      - 'submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD'
+      - 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD'
       - 'submodules/TelegramCore/BUILD'
       - 'submodules/TelegramCore/Sources/Authorization.swift'
       - 'submodules/TelegramUI/Sources/AppDelegate.swift'
@@ -33,6 +38,14 @@ jobs:
           xcrun --sdk iphoneos swiftc -frontend -parse -swift-version 5 -target arm64-apple-ios15.0 \
             -DTELEGRAM_DISABLE_ICLOUD submodules/TelegramCore/Sources/Authorization.swift \
             submodules/TelegramUI/Sources/AppDelegate.swift
+
+      - name: Parse marketplace and profile integrations for iPhone
+        working-directory: submodules/TelegramUI/Components
+        run: |
+          xcrun --sdk iphoneos swiftc -frontend -parse -swift-version 5 -target arm64-apple-ios15.0 \
+            Gifts/GiftItemComponent/Sources/YuGramGiftArtwork.swift Gifts/GiftStoreScreen/Sources/GiftStoreScreen.swift \
+            PeerInfo/PeerInfoScreen/Sources/{PeerInfoHeaderNode,PeerInfoProfileItems,PeerInfoScreenSettingsActions}.swift \
+            PeerInfo/ProfileScreen/Sources/{PageCore/ProfilePageCore,PageCore/ProfilePageCore+Layout,ProfileHeaderView,ProfileScreenComponent,Settings/SettingsActions}.swift
 
       - name: Fetch pinned Telegram dependencies
         run: |

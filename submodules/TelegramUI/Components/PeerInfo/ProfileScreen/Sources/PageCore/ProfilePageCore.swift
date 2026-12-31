@@ -1,3 +1,4 @@
+import YuGramKit
 import Foundation
 import UIKit
 import Display
@@ -99,6 +100,7 @@ final class ProfilePageCore {
     var ownGlass: PeerInfoNavigationGlass = .plain
     let backdropView: ProfileBackdropView
     let headerView: ProfileHeaderView
+    let yuGramBadgeBinding = YuGram.ProfileBadgeBinding()
     /// The peer's active stories (slice 2c, today's `PeerInfoScreen.swift:2657-2730`): the ring, the avatar's tap and
     /// the expanded photo's story-set indicator read them.
     var storyListContext: PeerExpiringStoryListContext?
@@ -252,6 +254,9 @@ final class ProfilePageCore {
     /// The header's and the photo's taps: the avatar (stories, the photo, the gallery), its menu, the expanded photo's
     /// middle (the gallery) and story-set indicator, VoiceOver's activate (closes the photo).
     private func wireHeader() {
+        self.yuGramBadgeBinding.onChange = { [weak self] in
+            self?.host?.pageCoreNeedsUpdate(transition: .immediate)
+        }
         self.headerView.onAvatarTap = { [weak self] in
             self?.avatarTapped()
         }

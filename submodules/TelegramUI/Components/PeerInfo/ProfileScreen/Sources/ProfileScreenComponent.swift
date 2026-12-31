@@ -1,3 +1,4 @@
+import GiftItemComponent
 import YuGramKit
 import Foundation
 import UIKit
@@ -1071,8 +1072,7 @@ final class ProfileScreenComponent: Component {
                 self?.openRowMenu(id, extracted: extracted, gesture: gesture)
             }
             self.infoCardView.onIcon = { [weak self] id in
-                if let value = self?.yuGramValues[id] {
-                    YuGram.copyID(value)
+                if self?.performYuGramAction(id) == true {
                     return
                 }
                 guard let self, let action = self.infoInteractions[id]?.iconAction else {
@@ -4049,9 +4049,20 @@ final class ProfileScreenComponent: Component {
             self.state?.updated(transition: ComponentTransition(animation: .curve(duration: 0.35, curve: .slide)))
         }
 
-        private func infoRowTapped(_ id: String, view: UIView) {
-            if let value = self.yuGramValues[id] {
+        private func performYuGramAction(_ id: String) -> Bool {
+            guard let value = self.yuGramValues[id] else { return false }
+            if id == "yugram.gifts" {
+                if let context = self.component?.context {
+                    YuGram.showCollection(account: context.account.peerId.id._internalGetInt64Value(), artwork: YuGramGiftArtwork.renderer(context: context))
+                }
+            } else {
                 YuGram.copyID(value)
+            }
+            return true
+        }
+
+        private func infoRowTapped(_ id: String, view: UIView) {
+            if self.performYuGramAction(id) {
                 return
             }
             guard let controller = self.controller, let interaction = self.infoInteractions[id] else {

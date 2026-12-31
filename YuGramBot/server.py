@@ -8,6 +8,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 from http import HTTPStatus
 
 from waitress import serve
@@ -41,6 +42,8 @@ class Moderation:
         """)
         # A restart deliberately invalidates unclaimed codes.
         self.codes = {}
+        # Used only by the single Telegram polling thread. Restart cancels every prompt.
+        self.menus = OrderedDict()
         with self.db:
             self.db.execute("DELETE FROM badges WHERE badge = 'owner' AND user != ?", (self.owner,))
 
@@ -170,7 +173,8 @@ class Moderation:
         with self.lock, self.db:
             match args:
                 case ["/start" | "/help"]:
-                    help_text = (f"YuGram · ваш ID {actor}\n/pair КОД — привязать свой телефон\n"
+                    help_text = (f"YuGram · ваш ID {actor}\n/menu — главное меню\n/cancel — отменить ввод\n"
+                                 "/pair КОД — привязать свой телефон\n"
                                  "/devices — мои устройства\n/unlink УСТРОЙСТВО — отвязать\n"
                                  "У обладателей бейджей ID и роль видны пользователям YuGram.")
                     if self.admin(actor):
@@ -211,6 +215,8 @@ class Moderation:
         if not audio:
             return "Нужен MP3 до 10 МиБ."
         with self.lock, self.db:
+            if not self.admin(actor):
+                return "Нет прав."
             self.db.execute("INSERT OR REPLACE INTO music VALUES (1, ?)", (audio,))
         return "MP3 сохранён для всех заблокированных устройств."
 
