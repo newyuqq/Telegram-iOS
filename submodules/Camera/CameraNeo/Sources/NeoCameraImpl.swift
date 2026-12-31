@@ -6,8 +6,6 @@ import CoreVideo
 import DeviceModel
 import Camera
 
-let roundVideoCaptureFrameRate: Double = 30.0
-
 enum RoundVideoCaptureProfile: Int, CaseIterable {
     // Budget tiers: rear uses 16:9, front uses 4:3 to retain its field of view.
     case high
@@ -37,6 +35,7 @@ private func selectRoundVideoCaptureFormat(
     requiresMultiCam: Bool,
     preferStabilization: Bool,
     preferMediumProfile: Bool,
+    frameRate: Double,
     maximumProfile: RoundVideoCaptureProfile = .high
 ) -> Int? {
     let eligible = candidates.indices.filter { index in
@@ -46,7 +45,7 @@ private func selectRoundVideoCaptureFormat(
         }
         return candidate.isNV12
             && (!requiresMultiCam || candidate.supportsMultiCam)
-            && candidate.frameRateRanges.contains(where: { $0.contains(roundVideoCaptureFrameRate) })
+            && candidate.frameRateRanges.contains(where: { $0.contains(frameRate) })
     }
     return eligible.min { lhsIndex, rhsIndex in
         let lhs = candidates[lhsIndex]
@@ -83,6 +82,7 @@ func roundVideoCaptureFormat(
     for device: AVCaptureDevice,
     requiresMultiCam: Bool,
     mode: NeoCameraImpl.RoundVideoMode,
+    frameRate: Double = 30.0,
     maximumProfile: RoundVideoCaptureProfile = .high
 ) -> AVCaptureDevice.Format? {
     let formats = device.formats
@@ -95,8 +95,13 @@ func roundVideoCaptureFormat(
         } else {
             supportsMultiCam = false
         }
+        var profile = RoundVideoCaptureProfile(width: dimensions.width, height: dimensions.height, position: device.position)
+        if profile == nil, frameRate == 60.0, device.position == .front {
+            // Some front cameras only expose high-rate capture in 16:9.
+            profile = RoundVideoCaptureProfile(width: dimensions.width, height: dimensions.height, position: .back)
+        }
         return RoundVideoCaptureFormatCandidate(
-            profile: RoundVideoCaptureProfile(width: dimensions.width, height: dimensions.height, position: device.position),
+            profile: profile,
             isNV12: subtype == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || subtype == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             frameRateRanges: format.videoSupportedFrameRateRanges.map { $0.minFrameRate ... $0.maxFrameRate },
             supportsMultiCam: supportsMultiCam,
@@ -108,6 +113,7 @@ func roundVideoCaptureFormat(
         requiresMultiCam: requiresMultiCam,
         preferStabilization: mode != .vga && device.position == .back,
         preferMediumProfile: device.position == .front,
+        frameRate: frameRate,
         maximumProfile: mode == .vga ? .vga : maximumProfile
     ) else {
         return nil
@@ -122,12 +128,15 @@ private func supportsDualCameraCapture(forRoundVideo: Bool, mode: NeoCameraImpl.
     if forRoundVideo && DeviceModel.current == .iPhoneXR {
         return false
     }
+    // Use the single-input flip path if the two cameras cannot run together at 60.
+    let prefer60 = forRoundVideo && YuGramRoundVideoRate.prefer60
     let positions: [AVCaptureDevice.Position] = [.back, .front]
     return positions.allSatisfy { position in
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else {
             return false
         }
         return roundVideoCaptureFormat(for: device, requiresMultiCam: true, mode: mode) != nil
+            && (!prefer60 || roundVideoCaptureFormat(for: device, requiresMultiCam: true, mode: mode, frameRate: 60.0) != nil)
     }
 }
 

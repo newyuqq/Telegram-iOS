@@ -66,7 +66,7 @@ final class CameraDevice {
     
     private(set) var photoDimensions: CMVideoDimensions?
     
-    func configureDeviceFormat(maxDimensions: CMVideoDimensions, maxFramerate: Double, captureMode: CameraCaptureMode? = nil) {
+    func configureDeviceFormat(maxDimensions: CMVideoDimensions, maxFramerate: Double, captureMode: CameraCaptureMode? = nil, highRateVideoNote: Bool = false) {
         guard let device = self.videoDevice else {
             return
         }
@@ -83,7 +83,11 @@ final class CameraDevice {
             }
             
             let rule = cameraFormatRule(captureMode: captureMode, legacyMaxDimensions: CameraFormatDescriptor.Dimensions(width: maxDimensions.width, height: maxDimensions.height))
-            if let bestDescriptor = cameraPreferredFormat(formats: descriptors, rule: rule, maxFramerate: maxFramerate) {
+            // A maximum alone can still pick a 30-only format.
+            let highRateFormat = highRateVideoNote ? YuGramRoundVideoRate.maskedFormat(in: formats) : nil
+            if let highRateFormat {
+                device.activeFormat = highRateFormat
+            } else if let bestDescriptor = cameraPreferredFormat(formats: descriptors, rule: rule, maxFramerate: maxFramerate) {
                 let bestFormat = formats[bestDescriptor.index]
                 device.activeFormat = bestFormat
                 
@@ -104,7 +108,11 @@ final class CameraDevice {
             }
             #endif
             
-            if let targetFPS = device.actualFPS(maxFramerate) {
+            if highRateFormat != nil {
+                self.fps = 60.0
+                YuGramRoundVideoRate.apply(CMTime(value: 1, timescale: 60), to: device)
+            } else if let targetFPS = device.actualFPS(maxFramerate) {
+                self.fps = targetFPS.fps
                 device.activeVideoMinFrameDuration = targetFPS.duration
                 device.activeVideoMaxFrameDuration = targetFPS.duration
             }

@@ -72,7 +72,12 @@ final class CameraDeviceContext {
         let audio = cameraAttachesAudio(captureMode: captureMode, configuredAudio: audio)
                 
         self.device.configure(for: session, position: position, dual: !self.exclusive || self.additional, switchAudio: switchAudio)
-        self.device.configureDeviceFormat(maxDimensions: self.maxDimensions(additional: self.additional, preferWide: preferWide), maxFramerate: self.preferredMaxFrameRate(useLower: preferLowerFramerate), captureMode: captureMode)
+        self.device.configureDeviceFormat(
+            maxDimensions: self.maxDimensions(additional: self.additional, preferWide: preferWide),
+            maxFramerate: self.preferredMaxFrameRate(useLower: preferLowerFramerate),
+            captureMode: captureMode,
+            highRateVideoNote: self.isRoundVideo && self.exclusive && YuGramRoundVideoRate.prefer60
+        )
         self.input.configure(for: session, device: self.device, audio: audio && switchAudio)
         self.output.configure(for: session, device: self.device, input: self.input, previewView: previewView, audio: audio && switchAudio, photo: photo, metadata: metadata, captureMode: captureMode)
         

@@ -15,6 +15,9 @@ on:
       - 'submodules/DebugSettingsUI/Sources/SimPlanStatusCheck.swift'
       - 'submodules/YuGramKit/**'
       - 'submodules/Camera/**/YuGram*.swift'
+      - 'submodules/Camera/CameraNeo/Sources/*.swift'
+      - 'submodules/Camera/CameraLegacy/Sources/*.swift'
+      - 'submodules/LegacyComponents/Sources/TGVideoCameraPipeline.m'
       - 'YuGramBot/**'
 
 permissions:
@@ -36,6 +39,11 @@ jobs:
             submodules/DebugSettingsUI/Sources
             submodules/YuGramKit
             submodules/Camera
+            submodules/LegacyComponents/PublicHeaders
+            submodules/LegacyComponents/Sources
+            submodules/SSignalKit/SSignalKit/Source
+            submodules/SSignalKit/SwiftSignalKit/Source
+            submodules/Utils/DeviceModel/Sources
             YuGramBot
       - name: Verify Xcode and Bazel on the Intel Mac
         run: |
@@ -66,6 +74,21 @@ jobs:
           xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios15.0 \
             submodules/Camera/Sources/YuGram*.swift \
             submodules/Camera/CameraLegacy/Sources/YuGramRoundVideoMask.swift
+      - name: Check round video capture against the iPhone SDK
+        run: |
+          swift=(xcrun --sdk iphoneos swiftc -swift-version 5 -target arm64-apple-ios15.0 -I "$RUNNER_TEMP")
+          "${swift[@]}" -emit-module -module-name SwiftSignalKit -emit-module-path "$RUNNER_TEMP/SwiftSignalKit.swiftmodule" $(find submodules/SSignalKit/SwiftSignalKit/Source -name '*.swift')
+          "${swift[@]}" -emit-module -module-name DeviceModel -emit-module-path "$RUNNER_TEMP/DeviceModel.swiftmodule" submodules/Utils/DeviceModel/Sources/*.swift
+          "${swift[@]}" -typecheck -warnings-as-errors -module-name Camera submodules/Camera/Sources/*.swift
+          xcrun --sdk iphoneos swiftc -frontend -parse -swift-version 5 -target arm64-apple-ios15.0 submodules/Camera/CameraNeo/Sources/*.swift
+          xcrun --sdk iphoneos swiftc -frontend -parse -swift-version 5 -target arm64-apple-ios15.0 submodules/Camera/CameraLegacy/Sources/*.swift
+          xcrun --sdk iphoneos clang -fsyntax-only -fobjc-arc -fblocks -fmodules -target arm64-apple-ios15.0 \
+            -Isubmodules/LegacyComponents/PublicHeaders -Isubmodules/SSignalKit/SSignalKit/Source submodules/LegacyComponents/Sources/TGVideoCameraPipeline.m
+      - name: Verify 30 and 60 FPS round video encoder settings on the Mac
+        run: |
+          xcrun --sdk macosx swiftc -swift-version 5 -target "$(uname -m)-apple-macosx13.0" -parse-as-library \
+            submodules/Camera/Sources/YuGramRoundVideo{Rate,Encoding}.swift .github/ci/round-video.swift -o "$RUNNER_TEMP/checkVideo"
+          "$RUNNER_TEMP/checkVideo"
       - name: Run offline moderation tests
         working-directory: YuGramBot
         run: |

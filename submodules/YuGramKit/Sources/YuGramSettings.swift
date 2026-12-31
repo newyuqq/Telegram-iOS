@@ -21,7 +21,9 @@ final class YuGramSettings: UITableViewController {
 
     private static let voices = [
         ("off", "Обычный"), ("low", "Ниже"), ("high", "Выше"),
-        ("robot", "Робот"), ("echo", "Эхо"), ("radio", "Рация")
+        ("robot", "Робот"), ("echo", "Эхо"), ("radio", "Рация"),
+        ("giant", "Гигант"), ("helium", "Гелий"), ("tremolo", "Тремоло"),
+        ("crush", "8 бит"), ("chorus", "Хор"), ("cave", "Пещера")
     ]
 
     private let account: Int64
@@ -51,8 +53,9 @@ final class YuGramSettings: UITableViewController {
             .menu("mask", "Маска", "theatermasks.fill", [
                 ("off", "Без маски"), ("pixel", "Пиксели"), ("blur", "Размытие"),
                 ("clown", "Клоун"), ("question", "? и размытие")
-            ])
-        ], note: "Эффект попадёт в запись. С масками видео записывается в 400 × 400. Распознавание лица может ошибаться."),
+            ]),
+            .toggle("round60", "Кружки до 60 FPS", "speedometer", true)
+        ], note: "Если камера не поддерживает 60 FPS, запись идёт в 30 FPS. С маской разрешение — 400 × 400. Проверьте маску перед отправкой."),
         Section(title: "Локальный баланс", rows: [.buy(.stars), .buy(.gram)],
                 note: "Покупки бесплатны. В маркете подарков выберите «Локально». Этот баланс действует только в YuGram на этом устройстве."),
         Section(title: "Локальные NFT", rows: [.collection] + LocalCollection.catalog.indices.map { .gift($0) },
@@ -82,6 +85,7 @@ final class YuGramSettings: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         self.title = YuGram.title
+        self.navigationItem.backButtonDisplayMode = .minimal
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(self.close))
         self.tableView.rowHeight = UITableView.automaticDimension
         self.tableView.estimatedRowHeight = 54
@@ -171,7 +175,7 @@ final class YuGramSettings: UITableViewController {
             let current = defaults.string(forKey: "YuGram." + key) ?? "off"
             content.text = title
             content.image = UIImage(systemName: image)
-            content.secondaryText = choices.first { $0.0 == current }?.1
+            content.secondaryText = choices.first { $0.0 == current }?.1 ?? choices.first?.1
             cell.accessoryType = .disclosureIndicator
         case let .buy(currency):
             let stars = currency == .stars
@@ -234,6 +238,11 @@ final class YuGramSettings: UITableViewController {
                 self?.removeDeletedMessages()
             })
         case let .menu(key, title, _, values):
+            if key == "voiceMessage" || key == "voice" {
+                let picker = YuGramVoicePicker(title: title, key: "YuGram." + key, effects: values)
+                self.navigationController?.pushViewController(picker, animated: true)
+                return
+            }
             choices.title = title
             for (id, name) in values {
                 choices.addAction(UIAlertAction(title: name, style: .default) { [weak self] _ in
@@ -310,5 +319,45 @@ final class YuGramSettings: UITableViewController {
         let alert = UIAlertController(title: text, message: nil, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "ОК", style: .default))
         self.present(alert, animated: true)
+    }
+}
+
+private final class YuGramVoicePicker: UITableViewController {
+    private let key: String
+    private let effects: [(String, String)]
+    private let selected: Int
+
+    init(title: String, key: String, effects: [(String, String)]) {
+        self.key = key
+        self.effects = effects
+        let current = UserDefaults.standard.string(forKey: key) ?? "off"
+        self.selected = effects.firstIndex(where: { $0.0 == current }) ?? 0
+        super.init(style: .insetGrouped)
+        self.title = title
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        self.effects.count
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        var content = cell.defaultContentConfiguration()
+        content.text = self.effects[path.row].1
+        content.textProperties.numberOfLines = 0
+        cell.contentConfiguration = content
+        cell.accessibilityTraits.insert(.button)
+        if path.row == self.selected {
+            cell.accessoryType = .checkmark
+            cell.accessibilityTraits.insert(.selected)
+        }
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt path: IndexPath) {
+        UserDefaults.standard.set(self.effects[path.row].0, forKey: self.key)
+        self.navigationController?.popViewController(animated: true)
     }
 }

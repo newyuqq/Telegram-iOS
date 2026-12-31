@@ -19,6 +19,9 @@ private enum CaptureInitializationStatus {
 final class CameraNeo: NSObject, CameraProtocol {
     private let configuration: Camera.Configuration
     private let useMultiCam: Bool
+    private let prefer60: Bool
+    // Written and consumed on mediaQueue, before the first sample of each input.
+    private var mediaFrameRate: Double = 30.0
     private let roundVideoMode: NeoCameraImpl.RoundVideoMode
     private let log: ((String) -> Void)?
     private let previewView: CameraPreviewView?
@@ -86,6 +89,7 @@ final class CameraNeo: NSObject, CameraProtocol {
         self.previewView = previewView
         self.secondaryPreviewView = secondaryPreviewView
         self.useMultiCam = useMultiCam
+        self.prefer60 = configuration.isRoundVideo && YuGramRoundVideoRate.prefer60
         self.roundVideoMode = roundVideoMode
         self.log = log
         self.singleMediaPosition = configuration.position
@@ -655,7 +659,16 @@ final class CameraNeo: NSObject, CameraProtocol {
         guard let device = self.makeVideoDevice(position: position) else {
             return false
         }
-        guard self.configureCaptureFormat(device: device) else {
+        // A format advertised by the device may still be rejected when
+        // attaching the input. Retry the complete configuration at 30 FPS.
+        let selectedRate = YuGramRoundVideoRate.select(prefer60: self.prefer60) { fps in
+            self.attachSingleCamera(device: device, position: position, addOutput: addOutput, frameRate: fps)
+        }
+        return selectedRate != nil
+    }
+
+    private func attachSingleCamera(device: AVCaptureDevice, position: Camera.Position, addOutput: Bool, frameRate: Double) -> Bool {
+        guard self.configureCaptureFormat(device: device, frameRate: frameRate) else {
             return false
         }
 
@@ -669,7 +682,10 @@ final class CameraNeo: NSObject, CameraProtocol {
             return false
         }
         self.session.addInput(videoInput)
-        self.configureFrameRate(roundVideoCaptureFrameRate, device: device, input: videoInput)
+        guard self.configureFrameRate(frameRate, device: device, input: videoInput) else {
+            self.session.removeInput(videoInput)
+            return false
+        }
 
         if addOutput {
             guard let output = self.makeVideoOutput(), self.session.canAddOutput(output) else {
@@ -713,8 +729,12 @@ final class CameraNeo: NSObject, CameraProtocol {
 
         multiCamSession.addInputWithNoConnections(backInput)
         multiCamSession.addInputWithNoConnections(frontInput)
-        self.configureFrameRate(roundVideoCaptureFrameRate, device: backDevice, input: backInput)
-        self.configureFrameRate(roundVideoCaptureFrameRate, device: frontDevice, input: frontInput)
+        // Build the original 30 Hz graph first. Check the complete session cost
+        // before accepting a higher rate for both inputs.
+        guard self.configureFrameRate(30.0, device: backDevice, input: backInput),
+              self.configureFrameRate(30.0, device: frontDevice, input: frontInput) else {
+            return false
+        }
         multiCamSession.addOutputWithNoConnections(backOutput)
         multiCamSession.addOutputWithNoConnections(frontOutput)
 
@@ -859,8 +879,8 @@ final class CameraNeo: NSObject, CameraProtocol {
         ).devices.first
     }
 
-    private func configureCaptureFormat(device: AVCaptureDevice) -> Bool {
-        guard let selectedFormat = roundVideoCaptureFormat(for: device, requiresMultiCam: self.useMultiCam, mode: self.roundVideoMode) else {
+    private func configureCaptureFormat(device: AVCaptureDevice, frameRate: Double = 30.0) -> Bool {
+        guard let selectedFormat = roundVideoCaptureFormat(for: device, requiresMultiCam: self.useMultiCam, mode: self.roundVideoMode, frameRate: frameRate) else {
             return false
         }
         return self.applyCaptureFormat(selectedFormat, device: device)
@@ -892,48 +912,55 @@ final class CameraNeo: NSObject, CameraProtocol {
         }
 
         let initialProfile: RoundVideoCaptureProfile = self.roundVideoMode == .vga ? .vga : .high
-        for maximumProfile in RoundVideoCaptureProfile.allCases where maximumProfile.rawValue >= initialProfile.rawValue {
-            if maximumProfile != initialProfile {
-                guard let backFormat = roundVideoCaptureFormat(for: backDevice, requiresMultiCam: true, mode: self.roundVideoMode, maximumProfile: maximumProfile),
-                      let frontFormat = roundVideoCaptureFormat(for: frontDevice, requiresMultiCam: true, mode: self.roundVideoMode, maximumProfile: maximumProfile) else {
-                    continue
+        var originalGraph = true
+        let acceptedRate = YuGramRoundVideoRate.select(prefer60: self.prefer60) { fps in
+            for maximumProfile in RoundVideoCaptureProfile.allCases where maximumProfile.rawValue >= initialProfile.rawValue {
+                if !originalGraph || fps != 30.0 || maximumProfile != initialProfile {
+                    guard let backFormat = roundVideoCaptureFormat(for: backDevice, requiresMultiCam: true, mode: self.roundVideoMode, frameRate: fps, maximumProfile: maximumProfile),
+                          let frontFormat = roundVideoCaptureFormat(for: frontDevice, requiresMultiCam: true, mode: self.roundVideoMode, frameRate: fps, maximumProfile: maximumProfile) else {
+                        continue
+                    }
+                    originalGraph = false
+                    session.beginConfiguration()
+                    let configured = self.applyCaptureFormat(backFormat, device: backDevice)
+                        && self.applyCaptureFormat(frontFormat, device: frontDevice)
+                        && self.configureFrameRate(fps, device: backDevice, input: backInput)
+                        && self.configureFrameRate(fps, device: frontDevice, input: frontInput)
+                    session.commitConfiguration()
+                    if !configured {
+                        continue
+                    }
+                    self.configureVideoStabilization()
                 }
-                session.beginConfiguration()
-                let backConfigured = self.applyCaptureFormat(backFormat, device: backDevice)
-                let frontConfigured = self.applyCaptureFormat(frontFormat, device: frontDevice)
-                self.configureFrameRate(roundVideoCaptureFrameRate, device: backDevice, input: backInput)
-                self.configureFrameRate(roundVideoCaptureFrameRate, device: frontDevice, input: frontInput)
-                session.commitConfiguration()
-                guard backConfigured && frontConfigured else {
-                    return false
+                self.logCaptureState(reason: "MultiCam budget")
+                if roundVideoCaptureCostsAreSupported(hardwareCost: session.hardwareCost, systemPressureCost: session.systemPressureCost) {
+                    return true
                 }
-                self.configureVideoStabilization()
             }
-            self.logCaptureState(reason: "MultiCam budget")
-            if roundVideoCaptureCostsAreSupported(hardwareCost: session.hardwareCost, systemPressureCost: session.systemPressureCost) {
-                return true
-            }
+            return false
         }
-        return false
+        return acceptedRate != nil
     }
 
-    private func configureFrameRate(_ fps: Double, device: AVCaptureDevice, input: AVCaptureDeviceInput) {
-        guard fps.isFinite, fps > 0.0 else {
-            return
+    @discardableResult
+    private func configureFrameRate(_ fps: Double, device: AVCaptureDevice, input: AVCaptureDeviceInput) -> Bool {
+        guard fps.isFinite, fps > 0.0,
+              device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= fps && $0.maxFrameRate >= fps }) else {
+            return false
         }
-        guard let range = device.activeFormat.videoSupportedFrameRateRanges.first(where: { $0.minFrameRate <= fps && $0.maxFrameRate >= fps }) else {
-            return
-        }
-        let effectiveFps = min(range.maxFrameRate, max(range.minFrameRate, fps))
-        let duration = CMTime(seconds: 1.0 / effectiveFps, preferredTimescale: 60_000)
-        self.withLockedDevice(device) { device in
-            if #available(iOS 18.0, *), device.activeFormat.isAutoVideoFrameRateSupported, device.isAutoVideoFrameRateEnabled {
-                device.isAutoVideoFrameRateEnabled = false
-            }
-            device.activeVideoMinFrameDuration = duration
-            device.activeVideoMaxFrameDuration = duration
+        let duration = CMTime(seconds: 1.0 / fps, preferredTimescale: 60_000)
+        do {
+            try device.lockForConfiguration()
+            YuGramRoundVideoRate.apply(duration, to: device)
+            device.unlockForConfiguration()
+        } catch {
+            return false
         }
         input.videoMinFrameDurationOverride = duration
+        self.mediaQueue.async { [weak self] in
+            self?.mediaFrameRate = fps
+        }
+        return true
     }
 
     private func configureVideoStabilization() {
@@ -1168,7 +1195,8 @@ extension CameraNeo: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudi
         self.recorder?.appendVideoSampleBuffer(
             sampleBuffer,
             position: position,
-            orientation: self.recordingOrientation
+            orientation: self.recordingOrientation,
+            frameRate: self.mediaFrameRate
         )
 
         if self.useMultiCam {

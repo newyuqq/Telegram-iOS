@@ -6,7 +6,9 @@ import Camera
 
 func legacyIsDualCameraSupported(forRoundVideo: Bool) -> Bool {
     if #available(iOS 13.0, *), AVCaptureMultiCamSession.isMultiCamSupported && !DeviceModel.current.isIpad {
-        if forRoundVideo && (ProcessInfo.processInfo.isLowPowerModeEnabled || DeviceModel.current == .iPhoneXR) {
+        // The legacy compositor has no MultiCam cost negotiation. At high
+        // frame rates switch a single input instead of overloading two.
+        if forRoundVideo && (YuGramRoundVideoRate.prefer60 || ProcessInfo.processInfo.isLowPowerModeEnabled || DeviceModel.current == .iPhoneXR) {
             return false
         }
         return true
