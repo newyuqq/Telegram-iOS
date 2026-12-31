@@ -21,7 +21,9 @@ final class YuGramSettings: UITableViewController {
 
     private static let voices = [
         ("off", "Обычный"), ("low", "Ниже"), ("high", "Выше"),
-        ("robot", "Робот"), ("echo", "Эхо"), ("radio", "Рация")
+        ("robot", "Робот"), ("echo", "Эхо"), ("radio", "Рация"),
+        ("giant", "Гигант"), ("helium", "Гелий"), ("tremolo", "Тремоло"),
+        ("crush", "8 бит"), ("chorus", "Хор"), ("cave", "Пещера")
     ]
 
     private let account: Int64
@@ -51,8 +53,9 @@ final class YuGramSettings: UITableViewController {
             .menu("mask", "Маска", "theatermasks.fill", [
                 ("off", "Без маски"), ("pixel", "Пиксели"), ("blur", "Размытие"),
                 ("clown", "Клоун"), ("question", "? и размытие")
-            ])
-        ], note: "Эффект попадёт в запись. С масками видео записывается в 400 × 400. Распознавание лица может ошибаться."),
+            ]),
+            .toggle("round60", "Кружки до 60 FPS", "speedometer", true)
+        ], note: "Если камера не поддерживает 60 FPS, запись идёт в 30 FPS. С маской разрешение — 400 × 400. Проверьте маску перед отправкой."),
         Section(title: "Локальный баланс", rows: [.buy(.stars), .buy(.gram)],
                 note: "Покупки бесплатны. В маркете подарков выберите «Локально». Этот баланс действует только в YuGram на этом устройстве."),
         Section(title: "Локальные NFT", rows: [.collection] + LocalCollection.catalog.indices.map { .gift($0) },
