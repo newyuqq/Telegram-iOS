@@ -155,7 +155,10 @@ final class DeviceModeration: NSObject {
                 self.request("badges") { data in
                     guard let data, let directory = try? JSONDecoder().decode(Directory.self, from: data) else { return }
                     self.lastBadges = Date()
-                    self.badges = directory.badges
+                    if self.badges != directory.badges {
+                        self.badges = directory.badges
+                        NotificationCenter.default.post(name: YuGram.badgesChanged, object: nil)
+                    }
                 }
             }
         }

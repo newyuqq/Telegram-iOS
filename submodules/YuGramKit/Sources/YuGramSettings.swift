@@ -8,6 +8,7 @@ final class YuGramSettings: UITableViewController {
         case menu(String, String, String, [(String, String)])
         case buy(LocalCollection.Currency)
         case gift(Int)
+        case collection
         case device
         case pair
     }
@@ -27,6 +28,7 @@ final class YuGramSettings: UITableViewController {
     private var keepDeletedMessages: Bool
     private let setKeepDeletedMessages: (Bool) -> Void
     private let removeDeletedMessages: () -> Void
+    private let artwork: YuGram.Artwork?
     private var wallet: LocalCollection
     private let sections = [
         Section(title: "Приватность", rows: [
@@ -52,8 +54,8 @@ final class YuGramSettings: UITableViewController {
             ])
         ], note: "Эффект попадёт в запись. С масками видео записывается в 400 × 400. Распознавание лица может ошибаться."),
         Section(title: "Локальный баланс", rows: [.buy(.stars), .buy(.gram)],
-                note: "Покупки бесплатны. Баланс хранится только на этом устройстве и не используется для платежей в Telegram."),
-        Section(title: "Локальные NFT", rows: LocalCollection.catalog.indices.map { .gift($0) },
+                note: "Покупки бесплатны. В маркете подарков выберите «Локально». Этот баланс действует только в YuGram на этом устройстве."),
+        Section(title: "Локальные NFT", rows: [.collection] + LocalCollection.catalog.indices.map { .gift($0) },
                 note: "Выберите предмет и валюту для покупки. У предметов нет денежной стоимости, они не записываются в блокчейн."),
         Section(title: "Модерация YuGram", rows: [.device, .pair],
                 note: "Для проверки блокировок сервер YuGram получает случайный ключ установки. При привязке бот свяжет устройство с вашим Telegram ID. Бейдж выдаётся через бота и делает роль и ID видимыми в YuGram.")
@@ -63,9 +65,11 @@ final class YuGramSettings: UITableViewController {
         account: Int64,
         keepDeletedMessages: Bool,
         setKeepDeletedMessages: @escaping (Bool) -> Void,
-        removeDeletedMessages: @escaping () -> Void
+        removeDeletedMessages: @escaping () -> Void,
+        artwork: YuGram.Artwork? = nil
     ) {
         self.account = account
+        self.artwork = artwork
         self.keepDeletedMessages = keepDeletedMessages
         self.setKeepDeletedMessages = setKeepDeletedMessages
         self.removeDeletedMessages = removeDeletedMessages
@@ -89,6 +93,12 @@ final class YuGramSettings: UITableViewController {
         self.tableView.tableHeaderView = header
         NotificationCenter.default.addObserver(self, selector: #selector(self.reloadStatus), name: YuGram.statusChanged, object: nil)
         DeviceModeration.shared.refresh()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        self.wallet = LocalCollection.load(self.account)
+        self.tableView.reloadData()
     }
 
     @objc private func close() {
@@ -166,9 +176,14 @@ final class YuGramSettings: UITableViewController {
         case let .buy(currency):
             let stars = currency == .stars
             content.text = stars ? "Звёзды" : "GRAM"
-            content.secondaryText = String(stars ? self.wallet.stars : self.wallet.gram) + "  ·  Купить локально"
+            content.secondaryText = self.wallet.balanceText(currency) + "  ·  Купить локально"
             content.image = UIImage(systemName: stars ? "star.fill" : "diamond.fill")
             content.imageProperties.tintColor = stars ? .systemOrange : .systemBlue
+            cell.accessoryType = .disclosureIndicator
+        case .collection:
+            content.text = "Мои локальные NFT"
+            content.secondaryText = self.wallet.summary.isEmpty ? "Открыть коллекцию" : self.wallet.summary
+            content.image = UIImage(systemName: "square.grid.2x2.fill")
             cell.accessoryType = .disclosureIndicator
         case let .gift(index):
             let (symbol, name, cost) = LocalCollection.catalog[index]
@@ -229,13 +244,16 @@ final class YuGramSettings: UITableViewController {
         case let .buy(currency):
             choices.title = "Купить локально · \(currency.rawValue)"
             choices.message = "Бесплатно, только на этом устройстве."
-            for amount in [100, 500, 1000, 5000] {
+            for amount in [100, 500, 1000, 5000, 100000, 1000000] {
                 choices.addAction(UIAlertAction(title: "+\(amount)", style: .default) { [weak self] _ in
                     guard let self else { return }
                     if self.wallet.buy(currency, amount: amount) { self.save() }
                     else { self.alert("Достигнут лимит баланса") }
                 })
             }
+        case .collection:
+            self.navigationController?.pushViewController(LocalGallery(account: self.account, artwork: self.artwork), animated: true)
+            return
         case let .gift(index):
             guard !self.wallet.gifts.contains(index) else { return }
             let (symbol, name, cost) = LocalCollection.catalog[index]
@@ -283,6 +301,7 @@ final class YuGramSettings: UITableViewController {
 
     private func save() {
         self.wallet.save(self.account)
+        NotificationCenter.default.post(name: YuGram.preferencesChanged, object: nil)
         self.tableView.reloadData()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }

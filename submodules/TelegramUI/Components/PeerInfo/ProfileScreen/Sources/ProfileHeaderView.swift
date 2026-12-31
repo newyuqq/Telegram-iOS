@@ -1,3 +1,4 @@
+import YuGramKit
 import Foundation
 import UIKit
 import Display
@@ -153,6 +154,7 @@ final class ProfileHeaderView: UIView {
     private var avatarMoreLabel: String?
     private var nameLabels: [ProfileTintText] = []
     private var nameMasks: [CAGradientLayer] = []
+    private let yuGramMark = UIImageView()
     private let badge = ComponentView<Empty>()
     /// The name's emoji status, else its badge (the Premium star): Settings' Set Emoji Status row and link open the status
     /// picker there (today's anchor: the credibility icon, the status when one is set).
@@ -240,7 +242,7 @@ final class ProfileHeaderView: UIView {
 
     /// The views beside the name and the status that move with them (the badge, the level).
     var nameFollowers: [UIView] {
-        return [self.verificationMark.view, self.statusMark.view, self.badge.view].compactMap { view in
+        return [self.verificationMark.view, self.statusMark.view, self.badge.view, self.yuGramMark].compactMap { view in
             guard let view, !view.isHidden else {
                 return nil
             }
@@ -249,13 +251,12 @@ final class ProfileHeaderView: UIView {
     }
 
     /// The room the marks take before and after the name, each with its gap: the verifier's icon and 4 pt on the left;
-    /// on the right the emoji status (6 pt after the name) and the credibility mark (4 pt after the status, or 6 after
-    /// the name).
-    static func markRooms(_ snapshot: ProfileSnapshot) -> (left: CGFloat, right: CGFloat) {
+    /// marks on the right start 6 pt after the name, with 4 pt between them.
+    static func markRooms(_ snapshot: ProfileSnapshot, hasYuGramBadge: Bool) -> (left: CGFloat, right: CGFloat) {
         let left: CGFloat = snapshot.verificationIconFileId != nil ? ProfileHeaderView.emojiStatusBadgeSize + 4.0 : 0.0
-        var right: CGFloat = 0.0
+        var right: CGFloat = hasYuGramBadge ? ProfileHeaderView.badgeGap + ProfileHeaderView.emojiStatusBadgeSize : 0.0
         if snapshot.emojiStatusFileId != nil {
-            right += ProfileHeaderView.badgeGap + ProfileHeaderView.emojiStatusBadgeSize
+            right += (right > 0.0 ? 4.0 : ProfileHeaderView.badgeGap) + ProfileHeaderView.emojiStatusBadgeSize
         }
         let credibilitySize = ProfileHeaderView.badgeSize(snapshot.badge)
         if credibilitySize > 0.0 {
@@ -424,14 +425,14 @@ final class ProfileHeaderView: UIView {
     }
 
     /// The name's lines for `maxWidth`, for the layout's line count.
-    static func nameLines(snapshot: ProfileSnapshot, maxWidth: CGFloat) -> ProfileNameLines {
+    static func nameLines(snapshot: ProfileSnapshot, hasYuGramBadge: Bool, maxWidth: CGFloat) -> ProfileNameLines {
         let attributes = ProfileHeaderView.nameAttributes(color: .white)
-        let rooms = ProfileHeaderView.markRooms(snapshot)
+        let rooms = ProfileHeaderView.markRooms(snapshot, hasYuGramBadge: hasYuGramBadge)
         let badgeRoom = rooms.left + rooms.right
         return ProfileNameLines.make(title: snapshot.title, maxWidth: maxWidth, badgeRoom: badgeRoom, measure: { ProfileHeaderView.measure($0, attributes: attributes) })
     }
 
-    func update(context: AccountContext, peer: EnginePeer?, snapshot: ProfileSnapshot, nameLines: ProfileNameLines, layout: ProfileHeaderLayout, bandMinX: CGFloat, bandWidth: CGFloat, titleMaxWidth: CGFloat, colors: Colors, pills: Pills, theme: PresentationTheme, strings: PresentationStrings, transition: ComponentTransition) {
+    func update(context: AccountContext, peer: EnginePeer?, snapshot: ProfileSnapshot, yuGramBadge: YuGram.ProfileBadge?, nameLines: ProfileNameLines, layout: ProfileHeaderLayout, bandMinX: CGFloat, bandWidth: CGFloat, titleMaxWidth: CGFloat, colors: Colors, pills: Pills, theme: PresentationTheme, strings: PresentationStrings, transition: ComponentTransition) {
         // The views the scroll moves are laid out at rest here, through bounds and centre with identity transforms; the
         // page's per-scroll pass (`applyCollapse`) runs right after. A layout animates them only while they stand at
         // rest, so an animation never runs from a scrolled, stretched or shifted pose to the rest one. Content (the
@@ -563,7 +564,7 @@ final class ProfileHeaderView: UIView {
         }
 
         let badgeSize = ProfileHeaderView.badgeSize(snapshot.badge)
-        let rooms = ProfileHeaderView.markRooms(snapshot)
+        let rooms = ProfileHeaderView.markRooms(snapshot, hasYuGramBadge: yuGramBadge != nil)
         var firstLineMinX: CGFloat = 0.0
         var firstLineCenterY: CGFloat = layout.nameCenterY
         let windowMinX = bandMinX + (bandWidth - layout.nameMaxWidth) / 2.0
@@ -577,7 +578,7 @@ final class ProfileHeaderView: UIView {
             let isLast = index == lineCount - 1
             let leftRoom = index == 0 ? rooms.left : 0.0
             let rightRoom = isLast ? rooms.right : 0.0
-            let available = layout.nameMaxWidth - leftRoom - rightRoom
+            let available = max(0.0, layout.nameMaxWidth - leftRoom - rightRoom)
             let centerY = layout.nameCenterY - CGFloat(lineCount - 1) * lineHeight / 2.0 + CGFloat(index) * lineHeight
             let frame: CGRect
             if line.width > available {
@@ -630,6 +631,9 @@ final class ProfileHeaderView: UIView {
             break
         }
         self.nameContainer.isAccessibilityElement = true
+        if let yuGramBadge {
+            nameAccessibilityLabel += ", " + yuGramBadge.title
+        }
         self.nameContainer.accessibilityLabel = nameAccessibilityLabel
         self.nameContainer.accessibilityTraits = [.staticText, .header]
 
@@ -651,9 +655,24 @@ final class ProfileHeaderView: UIView {
         self.titleLineLabel.bounds = CGRect(origin: CGPoint(), size: titleLineSize)
         self.titleLineLabel.center = CGPoint(x: self.rest.bandMidX - nameFrame.minX, y: nameFrame.height / 2.0)
 
-        // The verifier's icon, 4 pt before the first line; the emoji status, 6 pt after the last.
+        // The verifier stays before the first line. The last line carries YuGram, emoji and credibility marks in order.
         let markSize = CGSize(width: ProfileHeaderView.emojiStatusBadgeSize, height: ProfileHeaderView.emojiStatusBadgeSize)
         var credibilityMinX = lastLineMaxX + ProfileHeaderView.badgeGap
+        if let yuGramBadge {
+            if self.yuGramMark.superview == nil {
+                self.addSubview(self.yuGramMark)
+            }
+            self.yuGramMark.image = yuGramBadge.image
+            self.yuGramMark.isHidden = false
+            self.yuGramMark.transform = .identity
+            self.yuGramMark.alpha = 1.0
+            let frame = CGRect(x: credibilityMinX, y: lastLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
+            transition.setFrame(view: self.yuGramMark, frame: frame)
+            self.rest.markCenters[ObjectIdentifier(self.yuGramMark)] = CGPoint(x: frame.midX, y: frame.midY)
+            credibilityMinX = frame.maxX + 4.0
+        } else {
+            self.yuGramMark.isHidden = true
+        }
         for (mark, fileId, isStatus) in [(self.verificationMark, snapshot.verificationIconFileId, false), (self.statusMark, snapshot.emojiStatusFileId, true)] {
             guard let fileId else {
                 mark.view?.isHidden = true
@@ -687,7 +706,7 @@ final class ProfileHeaderView: UIView {
                 view.isHidden = false
                 let frame: CGRect
                 if isStatus {
-                    frame = CGRect(x: lastLineMaxX + ProfileHeaderView.badgeGap, y: lastLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
+                    frame = CGRect(x: credibilityMinX, y: lastLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
                     credibilityMinX = frame.maxX + 4.0
                 } else {
                     frame = CGRect(x: firstLineMinX - 4.0 - markSize.width, y: firstLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
@@ -1032,7 +1051,7 @@ final class ProfileHeaderView: UIView {
         writer.center(self.titleLineLabel, CGPoint(x: rest.bandMidX + titles.titleShift - titles.nameCenter.x + nameSize.width / 2.0, y: nameSize.height / 2.0))
         writer.transform(self.titleLineLabel, CGAffineTransform(scaleX: titles.titleLineScale, y: titles.titleLineScale))
         writer.alpha(self.titleLineLabel, titles.titleLineAlpha)
-        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view] {
+        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view, self.yuGramMark] {
             guard let view, let markRest = rest.markCenters[ObjectIdentifier(view)] else {
                 continue
             }

@@ -1,3 +1,4 @@
+import YuGramKit
 import Foundation
 import UIKit
 import AsyncDisplayKit
@@ -134,6 +135,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     let titleNode: MultiScaleTextNode
     var standardTitle: ComponentView<Empty>?
     
+    private let yuGramBadgeBinding = YuGram.ProfileBadgeBinding()
+    private let yuGramMark = UIImageView()
+    private let yuGramExpandedMark = UIImageView()
     let titleCredibilityIconView: ComponentHostView<Empty>
     var credibilityIconSize: CGSize?
     let titleExpandedCredibilityIconView: ComponentHostView<Empty>
@@ -386,6 +390,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         super.init()
                 
+        self.titleNode.stateNode(forKey: TitleNodeStateRegular)?.view.addSubview(self.yuGramMark)
+        self.titleNode.stateNode(forKey: TitleNodeStateExpanded)?.view.addSubview(self.yuGramExpandedMark)
+        self.yuGramBadgeBinding.onChange = { [weak self] in
+            self?.requestUpdateLayout?(false)
+        }
+
         requestUpdateLayoutImpl = { [weak self] in
             self?.requestUpdateLayout?(false)
         }
@@ -1444,8 +1454,25 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             titleConstrainedSize.width -= 60.0
         }
         
+        let yuGramUserId: Int64?
+        if case let .user(user) = peer, threadData == nil, !user.id.isAnonymousSavedMessages,
+           user.id != self.context.account.peerId || self.isSettings || self.isMyProfile {
+            yuGramUserId = user.id.id._internalGetInt64Value()
+        } else {
+            yuGramUserId = nil
+        }
+        let yuGramBadge = self.yuGramBadgeBinding.bind(id: yuGramUserId)
+        let yuGramSize = yuGramBadge?.image.size ?? .zero
+        var nameConstraint = titleConstrainedSize
+        if yuGramBadge != nil {
+            nameConstraint.width = max(0.0, nameConstraint.width - yuGramSize.width - 4.0)
+        }
+
         // VoiceOver reads the badge drawn beside the name, as a chat list row does (ChatListItem).
         var titleAccessibilityText = titleStringText
+        if let yuGramBadge {
+            titleAccessibilityText += ", " + yuGramBadge.title
+        }
         switch credibilityIcon {
         case .verified:
             titleAccessibilityText += ", \(presentationData.strings.VoiceOver_Common_Verified)"
@@ -1460,8 +1487,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         
         let titleNodeLayout = self.titleNode.updateLayout(attributedText: NSAttributedString(string: titleStringText), accessibilityText: titleAccessibilityText, states: [
-            TitleNodeStateRegular: MultiScaleTextState(attributes: titleAttributes, constrainedSize: titleConstrainedSize),
-            TitleNodeStateExpanded: MultiScaleTextState(attributes: smallTitleAttributes, constrainedSize: titleConstrainedSize)
+            TitleNodeStateRegular: MultiScaleTextState(attributes: titleAttributes, constrainedSize: nameConstraint),
+            TitleNodeStateExpanded: MultiScaleTextState(attributes: smallTitleAttributes, constrainedSize: nameConstraint)
         ], mainState: TitleNodeStateRegular)
         
         var subtitleRatingSize: CGSize?
@@ -1726,6 +1753,17 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         var nextIconX: CGFloat = titleSize.width
         var nextExpandedIconX: CGFloat = titleExpandedSize.width
         
+        self.yuGramMark.image = yuGramBadge?.image
+        self.yuGramExpandedMark.image = yuGramBadge?.image
+        if yuGramBadge != nil {
+            let badgeRoom = yuGramSize.width + 4.0
+            transition.updateFrame(view: self.yuGramMark, frame: CGRect(origin: CGPoint(x: nextIconX + 4.0, y: floor((titleSize.height - yuGramSize.height) / 2.0)), size: yuGramSize))
+            transition.updateFrame(view: self.yuGramExpandedMark, frame: CGRect(origin: CGPoint(x: nextExpandedIconX + 4.0, y: floor((titleExpandedSize.height - yuGramSize.height) / 2.0) + 1.0), size: yuGramSize))
+            titleHorizontalOffset -= badgeRoom / 2.0
+            nextIconX += badgeRoom
+            nextExpandedIconX += badgeRoom
+        }
+
         if let statusIconSize = self.statusIconSize, let titleExpandedStatusIconSize = self.titleExpandedStatusIconSize, statusIconSize.width > 0.0 {
             let offset = (statusIconSize.width + 4.0) / 2.0
            

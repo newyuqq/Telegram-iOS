@@ -1,3 +1,4 @@
+import GiftItemComponent
 import YuGramKit
 import Foundation
 import UIKit
@@ -169,7 +170,8 @@ extension PeerInfoScreenNode {
                     },
                     removeDeletedMessages: {
                         let _ = context.engine.messages.removeYuGramDeletedMessages(ids: nil).startStandalone()
-                    }
+                    },
+                    artwork: YuGramGiftArtwork.renderer(context: context)
                 )
             })
         case .appearance:

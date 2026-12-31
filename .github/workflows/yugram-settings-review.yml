@@ -38,6 +38,11 @@ jobs:
                   self.window = w
                   w.overrideUserInterfaceStyle = .light
                   var saved = false
+                  var wallet = LocalCollection()
+                  precondition(wallet.buy(.stars, amount: 5000))
+                  precondition(wallet.buy(.gram, amount: 50))
+                  precondition(wallet.unlock(1, using: .stars))
+                  wallet.save(1)
                   let settings = YuGramSettings(account: 1, keepDeletedMessages: false, setKeepDeletedMessages: { saved = $0 }, removeDeletedMessages: { fatalError("No confirmation given") })
                   w.rootViewController = UINavigationController(rootViewController: settings)
                   w.makeKeyAndVisible()
@@ -67,6 +72,52 @@ jobs:
                   later(12) { settings.tableView(settings.tableView, didSelectRowAt: IndexPath(row:0, section:4)) }
                   later(14) { capture("mask"); settings.dismiss(animated:false); scroll(7) }
                   later(16) { capture("wallet") }
+                  let bar = YuGramMarketBar(frame: CGRect(x: 16, y: 0, width: w.bounds.width - 32, height: 48))
+                  let fixture = YuGramListing(id: 991, title: "YuGram", number: 42, attributes: ["Самолёт", "Лазурь"], stars: 250, nanos: 0, nanograms: 2_250_000_000)
+                  let detail = LocalGiftDetail(account: 1, item: fixture, media: Data([1]), artwork: { _, side in
+                      UIImageView(image: YuGram.icon(size: side))
+                  })
+                  later(18) {
+                      w.overrideUserInterfaceStyle = .light
+                      w.rootViewController = UINavigationController(rootViewController: detail)
+                  }
+                  later(20) {
+                      capture("checkout")
+                      detail.tableView(detail.tableView, didSelectRowAt: IndexPath(row: 1, section: 0))
+                  }
+                  later(22) { capture("confirmation"); detail.dismiss(animated: false) }
+                  later(24) {
+                      let gallery = LocalGallery(account: 1, artwork: nil)
+                      w.rootViewController = UINavigationController(rootViewController: gallery)
+                  }
+                  later(26) { capture("collection") }
+                  later(28) {
+                      let vc = UIViewController()
+                      vc.view.backgroundColor = .systemBackground
+                      w.rootViewController = vc
+                      bar.frame.origin.y = 92
+                      vc.view.addSubview(bar)
+                      for (i, role) in [YuGram.ProfileBadge.owner, .admin, .coder].enumerated() {
+                          let label = UILabel()
+                          label.font = .boldSystemFont(ofSize: 19)
+                          label.text = role.title
+                          label.sizeToFit()
+                          label.frame.origin = CGPoint(x: 26, y: 170 + 50 * i)
+                          vc.view.addSubview(label)
+                          let badge = UIImageView(image: role.image)
+                          badge.frame.origin = CGPoint(x: label.frame.maxX + 6, y: label.frame.midY - 12)
+                          vc.view.addSubview(badge)
+                      }
+                  }
+                  later(30) {
+                      precondition(!bar.isLocal)
+                      capture("modes")
+                      let mode = bar.subviews.compactMap { $0 as? UISegmentedControl }.first!
+                      mode.selectedSegmentIndex = 1
+                      mode.sendActions(for: .valueChanged)
+                      precondition(bar.isLocal)
+                  }
+                  later(32) { capture("local") }
                   return true
               }
           }
@@ -91,7 +142,8 @@ jobs:
         run: |
           dir=$(xcrun simctl get_app_container "$device" org.yugram.check data)/Documents
           xcrun simctl launch "$device" org.yugram.check -AppleLanguages '(ru)' -AppleLocale ru_RU
-          for i in {1..120}; do test -f "$dir/wallet.jpg" && break; sleep 2; done
+          for i in {1..120}; do test -f "$dir/local.jpg" && break; sleep 2; done
+          test -s "$dir/local.jpg"
           mkdir shots
           cp "$dir"/*.jpg shots/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -56,6 +56,7 @@ swift_library(
     ],
     deps = [
         "//submodules/YuGramKit",
+        "//submodules/TelegramUI/Components/Gifts/GiftItemComponent",
         "//submodules/AccountContext",
         "//submodules/AccountUtils",
         "//submodules/CallListUI",
