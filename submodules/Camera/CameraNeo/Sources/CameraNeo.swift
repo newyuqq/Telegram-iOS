@@ -659,9 +659,16 @@ final class CameraNeo: NSObject, CameraProtocol {
         guard let device = self.makeVideoDevice(position: position) else {
             return false
         }
-        guard let frameRate = YuGramRoundVideoRate.select(prefer60: self.prefer60, supported: { fps in
-            self.configureCaptureFormat(device: device, frameRate: fps)
-        }) else {
+        // A format advertised by the device may still be rejected when
+        // attaching the input. Retry the complete configuration at 30 FPS.
+        let selectedRate = YuGramRoundVideoRate.select(prefer60: self.prefer60) { fps in
+            self.attachSingleCamera(device: device, position: position, addOutput: addOutput, frameRate: fps)
+        }
+        return selectedRate != nil
+    }
+
+    private func attachSingleCamera(device: AVCaptureDevice, position: Camera.Position, addOutput: Bool, frameRate: Double) -> Bool {
+        guard self.configureCaptureFormat(device: device, frameRate: frameRate) else {
             return false
         }
 
