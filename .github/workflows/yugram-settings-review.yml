@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 23
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -54,7 +54,18 @@ jobs:
                       }
                       try! output.write(to: URL(fileURLWithPath: NSHomeDirectory() + "/Documents/" + name + ".jpg"))
                   }
-                  func later(_ t: Double, _ body: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: body) }
+                  // Wait after each operation. A slow simulator must not process
+                  // transitions back to back after a launch or rendering stall.
+                  var steps: [(Double, () -> Void)] = []
+                  func later(_ t: Double, _ body: @escaping () -> Void) { steps.append((t, body)) }
+                  func advance(_ previous: Double = 0) {
+                      guard !steps.isEmpty else { return }
+                      let (time, step) = steps.removeFirst()
+                      DispatchQueue.main.asyncAfter(deadline: .now() + max(2, time - previous)) {
+                          step()
+                          advance(time)
+                      }
+                  }
                   func scroll(_ section: Int) {
                       let tv = settings.tableView!
                       tv.layoutIfNeeded()
@@ -67,11 +78,14 @@ jobs:
                       w.overrideUserInterfaceStyle = .dark
                   }
                   later(5) { capture("dark"); scroll(3) }
-                  // Expect the FPS switch on, no clipped labels, and 12 options plus Cancel.
-                  // Opening and dismissing the action sheet must leave row positions intact.
+                  // Expect the FPS switch on and a stable vertical list of 12 options.
+                  // The picker slides in from the right with one checkmark. On selection
+                  // the list slides back, with a single subtitle changed and no overlay.
                   later(6) {
                       let row = IndexPath(row: 1, section: 4)
-                      let fps = settings.tableView.cellForRow(at: row)!.accessoryView as! UISwitch
+                      let table = settings.tableView!
+                      table.layoutIfNeeded()
+                      let fps = table.cellForRow(at: row)!.accessoryView as! UISwitch
                       precondition(fps.isOn)
                       for value in [false, true] {
                           fps.isOn = value
@@ -79,13 +93,37 @@ jobs:
                           precondition(UserDefaults.standard.object(forKey: "YuGram.round60") as? Bool == value)
                       }
                   }
-                  later(7) { capture("effects"); settings.tableView(settings.tableView, didSelectRowAt: IndexPath(row:0, section:3)) }
-                  later(9) {
-                      let sheet = settings.presentedViewController as! UIAlertController
-                      precondition(sheet.actions.filter { $0.style != .cancel }.count == 12)
-                      capture("voice")
-                      settings.dismiss(animated: true)
+                  func openVoice(_ index: Int) {
+                      settings.tableView(settings.tableView, didSelectRowAt: IndexPath(row: index, section: 3))
                   }
+                  func pick(_ index: Int, expected: Int, screenshot: String) {
+                      let picker = settings.navigationController!.topViewController as! UITableViewController
+                      precondition(picker !== settings)
+                      let table = picker.tableView!
+                      precondition(table.numberOfRows(inSection: 0) == 12)
+                      let selected = IndexPath(row: expected, section: 0)
+                      table.scrollToRow(at: selected, at: .none, animated: false)
+                      table.layoutIfNeeded()
+                      precondition(table.cellForRow(at: selected)?.accessoryType == .checkmark)
+                      capture(screenshot)
+                      picker.tableView(table, didSelectRowAt: IndexPath(row: index, section: 0))
+                  }
+                  later(7) { capture("effects"); openVoice(0) }
+                  later(8) { pick(6, expected: 0, screenshot: "voice") }
+                  later(9) {
+                      precondition(UserDefaults.standard.string(forKey: "YuGram.voiceMessage") == "giant")
+                      capture("selected")
+                      w.overrideUserInterfaceStyle = .light
+                      openVoice(1)
+                  }
+                  later(10) { pick(11, expected: 0, screenshot: "video") }
+                  later(11) {
+                      precondition(UserDefaults.standard.string(forKey: "YuGram.voice") == "cave")
+                      precondition(UserDefaults.standard.string(forKey: "YuGram.voiceMessage") == "giant")
+                      capture("both")
+                      openVoice(0)
+                  }
+                  later(11.5) { pick(6, expected: 6, screenshot: "giant") }
                   later(12) { settings.tableView(settings.tableView, didSelectRowAt: IndexPath(row:0, section:4)) }
                   later(14) { capture("mask"); settings.dismiss(animated:false); scroll(7) }
                   later(16) { capture("wallet") }
@@ -135,6 +173,7 @@ jobs:
                       precondition(bar.isLocal)
                   }
                   later(32) { capture("local") }
+                  advance()
                   return true
               }
           }
@@ -162,13 +201,18 @@ jobs:
           xcrun simctl io "$device" recordVideo --codec=h264 --force "$PWD/shots/review.mp4" > "$RUNNER_TEMP/record.log" 2>&1 &
           rec=$!
           for i in {1..20}; do grep -q "Recording started" "$RUNNER_TEMP/record.log" && break; sleep 0.25; done
-          xcrun simctl launch "$device" org.yugram.check -AppleLanguages '(ru)' -AppleLocale ru_RU
+          xcrun simctl launch --stdout="$PWD/shots/output.log" --stderr="$PWD/shots/errors.log" "$device" org.yugram.check -AppleLanguages '(ru)' -AppleLocale ru_RU
           for i in {1..120}; do test -f "$dir/local.jpg" && break; sleep 2; done
+          cp "$dir"/*.jpg shots/ || true
+          ls -l shots/
+          kill -INT "$rec" || true
+          for i in {1..20}; do kill -0 "$rec" 2>/dev/null || break; sleep 1; done
+          kill -TERM "$rec" 2>/dev/null || true
+          cat "$RUNNER_TEMP/record.log"
           test -s "$dir/local.jpg"
-          kill -INT "$rec"
-          wait "$rec" || true
-          cp "$dir"/*.jpg shots/
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+          test -s shots/review.mp4
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: YuGram-settings
           path: shots/
