@@ -1,6 +1,7 @@
 name: YuGram unsigned preflight
 
 on:
+  workflow_dispatch:
   push:
     branches: [yugram]
     paths:
