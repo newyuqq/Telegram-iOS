@@ -19,6 +19,7 @@ final class CameraOutput: NSObject {
     let ciContext: CIContext
     let colorSpace: CGColorSpace
     let isVideoMessage: Bool
+    private var roundVideoFrameRate: Double = 30.0
     
     var hasAudio: Bool = false
     private var captureMode: CameraCaptureMode?
@@ -78,6 +79,10 @@ final class CameraOutput: NSObject {
     
     func configure(for session: CameraSession, device: CameraDevice, input: CameraInput, previewView: LegacyCameraSimplePreviewView?, audio: Bool, photo: Bool, metadata: Bool, captureMode: CameraCaptureMode? = nil) {
         self.captureMode = captureMode
+        if self.isVideoMessage {
+            self.roundVideoFrameRate = device.fps
+            self.videoOutput.alwaysDiscardsLateVideoFrames = device.fps >= 60.0
+        }
         self.maskedPreview = self.isVideoMessage && YuGramRoundVideoMask.isEnabled ? previewView : nil
         if session.session.canAddOutput(self.videoOutput) {
             if session.hasMultiCam {
@@ -357,11 +362,7 @@ final class CameraOutput: NSObject {
             dimensions = videoMessageDimensions.cgSize
             orientation = .landscapeRight
             
-            let compressionProperties: [String: Any] = [
-                AVVideoAverageBitRateKey: 1000 * 1000,
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-                AVVideoH264EntropyModeKey: AVVideoH264EntropyModeCABAC
-            ]
+            let compressionProperties = YuGramRoundVideoRate.compressionProperties(frameRate: self.roundVideoFrameRate, baseBitRate: 1_000_000)
             videoSettings = [
                 AVVideoCodecKey: AVVideoCodecType.h264,
                 AVVideoCompressionPropertiesKey: compressionProperties,

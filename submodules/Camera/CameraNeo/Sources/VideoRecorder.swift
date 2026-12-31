@@ -49,6 +49,7 @@ final class VideoRecordingStatistics {
 
     var inputFormats = Set<InputFormat>()
     var activeFramesReceived = 0
+    var targetFrameRate: Double = 30.0
     var framesWritten = 0
     var captureDrops: [String: Int] = [:]
     var writerBackpressureDrops = 0
@@ -112,7 +113,7 @@ final class VideoRecordingStatistics {
         fields["iOS"] = UIDevice.current.systemVersion
         fields["thermalStart"] = self.thermalStart
         fields["output"] = "\(RoundVideoFrameProcessor.outputWidth)x\(RoundVideoFrameProcessor.outputHeight)"
-        fields["targetFps"] = roundVideoCaptureFrameRate
+        fields["targetFps"] = self.targetFrameRate
         fields["inputFormats"] = self.inputFormats.map { "\($0.position == Camera.Position.front.rawValue ? "front" : "back"):\($0.width)x\($0.height)" }.sorted()
         fields["receivedActiveFrames"] = self.activeFramesReceived
         fields["writtenFrames"] = self.framesWritten
@@ -127,7 +128,7 @@ final class VideoRecordingStatistics {
         fields["lanczosFrames"] = self.lanczosFrames
         fields["decoratedFrames"] = self.decoratedFrames
         fields["firstFrameMs"] = self.firstFrameMs.map { $0 as Any } ?? NSNull()
-        // Gaps are inferred from written timestamps at 30 FPS, not another drop counter.
+        // Gaps are inferred from written timestamps at the configured frame rate, not another drop counter.
         fields["timelineMissingFramesAt30Fps"] = self.timelineMissingFrames
         fields["maxWrittenFrameGapMs"] = self.maximumFrameGap * 1000.0
         // CPU-side wall time for preparing/encoding the Metal command buffer,
@@ -398,7 +399,8 @@ final class VideoRecorder {
     func appendVideoSampleBuffer(
         _ sampleBuffer: CMSampleBuffer,
         position: Camera.Position,
-        orientation: AVCaptureVideoOrientation
+        orientation: AVCaptureVideoOrientation,
+        frameRate: Double
     ) {
         dispatchPrecondition(condition: .onQueue(self.mediaQueue))
         guard !self.isTerminal, self.state != .finishing else {
@@ -433,6 +435,7 @@ final class VideoRecorder {
             return
         }
         if !self.videoReachedStopTarget {
+            self.statistics.targetFrameRate = frameRate
             self.statistics.activeFramesReceived += 1
         }
 
@@ -624,11 +627,7 @@ final class VideoRecorder {
         }
         assetWriter.shouldOptimizeForNetworkUse = false
 
-        let compressionProperties: [String: Any] = [
-            AVVideoAverageBitRateKey: 1_200_000,
-            AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-            AVVideoH264EntropyModeKey: AVVideoH264EntropyModeCABAC
-        ]
+        let compressionProperties = YuGramRoundVideoRate.compressionProperties(frameRate: self.statistics.targetFrameRate, baseBitRate: 1_200_000)
         let videoSettings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: RoundVideoFrameProcessor.outputWidth,
@@ -828,7 +827,7 @@ final class VideoRecorder {
             let gap = (frame.presentationTime - lastVideoTime).seconds
             if gap.isFinite, gap > 0.0 {
                 self.statistics.maximumFrameGap = max(self.statistics.maximumFrameGap, gap)
-                self.statistics.timelineMissingFrames += max(0, Int((gap * roundVideoCaptureFrameRate).rounded()) - 1)
+                self.statistics.timelineMissingFrames += max(0, Int((gap * self.statistics.targetFrameRate).rounded()) - 1)
             }
         }
         if self.recordingStartTime == nil {

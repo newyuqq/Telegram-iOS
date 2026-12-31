@@ -21,6 +21,16 @@ typedef enum {
 
 const NSInteger TGVideoCameraRetainedBufferCount = 16;
 
+static bool TGVideoMessageFormatSupportsRate(AVCaptureDeviceFormat *format, int32_t fps)
+{
+    for (AVFrameRateRange *range in format.videoSupportedFrameRateRanges)
+    {
+        if (range.minFrameRate <= fps && fps <= range.maxFrameRate)
+            return true;
+    }
+    return false;
+}
+
 @interface TGVideoCameraPipeline () <AVCaptureAudioDataOutputSampleBufferDelegate, AVCaptureVideoDataOutputSampleBufferDelegate, TGVideoCameraMovieRecorderDelegate>
 {
 	AVCaptureSession *_captureSession;
@@ -83,6 +93,7 @@ const NSInteger TGVideoCameraRetainedBufferCount = 16;
 
 @property (nonatomic, strong) __attribute__((NSObject)) CMFormatDescriptionRef outputVideoFormatDescription;
 @property (nonatomic, strong) __attribute__((NSObject)) CMFormatDescriptionRef outputAudioFormatDescription;
+@property (atomic, assign) int32_t captureFrameRate;
 
 @end
 
@@ -686,7 +697,8 @@ const NSInteger TGVideoCameraRetainedBufferCount = 16;
     _videoTransform = [self transformForOrientation:self.orientation];
 
     CGSize size = [TGMediaVideoConversionPresetSettings maximumSizeForPreset:preset];
-    NSDictionary *videoSettings = [TGMediaVideoConversionPresetSettings videoSettingsForPreset:preset dimensions:size frameRate:30];
+    int32_t frameRate = preset == TGMediaVideoConversionPresetVideoMessage && self.captureFrameRate == 60 ? 60 : 30;
+    NSDictionary *videoSettings = [TGMediaVideoConversionPresetSettings videoSettingsForPreset:preset dimensions:size frameRate:frameRate];
 	[recorder addVideoTrackWithSourceFormatDescription:self.outputVideoFormatDescription transform:CGAffineTransformIdentity settings:videoSettings];
 	_recorder = recorder;
 	
@@ -938,10 +950,7 @@ static CGFloat angleOffsetFromPortraitOrientationToOrientation(AVCaptureVideoOri
             }
         }
         
-        _renderer.mirror = deviceForTargetPosition.position == AVCaptureDevicePositionFront;
-        _renderer.orientation = _orientation;
-        
-        AVCaptureDeviceInput *newVideoInput = [[AVCaptureDeviceInput alloc] initWithDevice:deviceForTargetPosition error:&error];
+        AVCaptureDeviceInput *newVideoInput = deviceForTargetPosition == nil ? nil : [[AVCaptureDeviceInput alloc] initWithDevice:deviceForTargetPosition error:&error];
         if (newVideoInput != nil)
         {
             [_captureSession beginConfiguration];
@@ -960,7 +969,10 @@ static CGFloat angleOffsetFromPortraitOrientationToOrientation(AVCaptureVideoOri
             [_captureSession commitConfiguration];
         }
         
-        _videoDevice = deviceForTargetPosition;
+        // A rejected camera switch leaves the original input connected.
+        _videoDevice = _videoInput.device;
+        _renderer.mirror = _videoDevice.position == AVCaptureDevicePositionFront;
+        _renderer.orientation = _orientation;
         
         _videoConnection = [_videoOutput connectionWithMediaType:AVMediaTypeVideo];
 
@@ -987,7 +999,9 @@ static CGFloat angleOffsetFromPortraitOrientationToOrientation(AVCaptureVideoOri
 {
     AVCaptureConnection *videoConnection = [_videoOutput connectionWithMediaType:AVMediaTypeVideo];
     if (videoConnection.supportsVideoStabilization) {
-        if (iosMajorVersion() >= 13) {
+        if (self.captureFrameRate == 60) {
+            videoConnection.preferredVideoStabilizationMode = [_videoDevice.activeFormat isVideoStabilizationModeSupported:AVCaptureVideoStabilizationModeStandard] ? AVCaptureVideoStabilizationModeStandard : AVCaptureVideoStabilizationModeOff;
+        } else if (iosMajorVersion() >= 13) {
             videoConnection.preferredVideoStabilizationMode = AVCaptureVideoStabilizationModeCinematicExtended;
         } else {
             videoConnection.preferredVideoStabilizationMode = AVCaptureVideoStabilizationModeCinematic;
@@ -1001,12 +1015,13 @@ static CGFloat angleOffsetFromPortraitOrientationToOrientation(AVCaptureVideoOri
         return;
     
     NSError *error = nil;
-    [device lockForConfiguration:&error];
+    if (![device lockForConfiguration:&error])
+    {
+        TGLegacyLog(@"ERROR: failed to reconfigure camera: %@", error);
+        return;
+    }
     block(device);
     [device unlockForConfiguration];
-    
-    if (error != nil)
-        TGLegacyLog(@"ERROR: failed to reconfigure camera: %@", error);
 }
 
 - (void)_addAudioInput
@@ -1054,11 +1069,49 @@ static CGFloat angleOffsetFromPortraitOrientationToOrientation(AVCaptureVideoOri
 
 - (void)_configureFPS
 {
-    CMTime frameDuration = CMTimeMake(1, 30);
+    NSNumber *preference = [[NSUserDefaults standardUserDefaults] objectForKey:@"YuGram.round60"];
+    bool prefer60 = preference == nil || preference.boolValue;
+    self.captureFrameRate = 30;
     [self _reconfigureDevice:_videoDevice withBlock:^(AVCaptureDevice *device)
     {
-        device.activeVideoMaxFrameDuration = frameDuration;
-        device.activeVideoMinFrameDuration = frameDuration;
+        AVCaptureDeviceFormat *format = device.activeFormat;
+        if (prefer60 && !TGVideoMessageFormatSupportsRate(format, 60))
+        {
+            // Keep the Story reply renderer at the preset's size across camera flips.
+            CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(format.formatDescription);
+            for (AVCaptureDeviceFormat *candidate in device.formats)
+            {
+                CMVideoDimensions other = CMVideoFormatDescriptionGetDimensions(candidate.formatDescription);
+                if (other.width == size.width && other.height == size.height &&
+                    CMFormatDescriptionGetMediaSubType(candidate.formatDescription) == CMFormatDescriptionGetMediaSubType(format.formatDescription) &&
+                    TGVideoMessageFormatSupportsRate(candidate, 60))
+                {
+                    device.activeFormat = candidate;
+                    format = candidate;
+                    break;
+                }
+            }
+        }
+        int32_t fps = prefer60 && TGVideoMessageFormatSupportsRate(format, 60) ? 60 : 30;
+        if (!TGVideoMessageFormatSupportsRate(format, fps))
+            return;
+        if (@available(iOS 18.0, *))
+        {
+            if ([format isAutoVideoFrameRateSupported] && [device isAutoVideoFrameRateEnabled])
+                [device setAutoVideoFrameRateEnabled:NO];
+        }
+        CMTime frameDuration = CMTimeMake(1, fps);
+        if (CMTimeCompare(frameDuration, device.activeVideoMaxFrameDuration) > 0)
+        {
+            device.activeVideoMaxFrameDuration = frameDuration;
+            device.activeVideoMinFrameDuration = frameDuration;
+        }
+        else
+        {
+            device.activeVideoMinFrameDuration = frameDuration;
+            device.activeVideoMaxFrameDuration = frameDuration;
+        }
+        self.captureFrameRate = fps;
     }];
 }
 
